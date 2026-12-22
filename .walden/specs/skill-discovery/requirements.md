@@ -33,7 +33,14 @@ What an offline preview showed on the base, with synthetic skills, a scratch hom
 
 For an accepted row, the preview on pi shows the path of each skill. On Claude Code it shows only the path of a settings file, so the operator cannot see which skill was found, or where.
 
-These are the checks of `bin/factory`. No real CLI was started, so what pi and Claude Code load by themselves was not observed.
+These are the checks of `bin/factory`. No CLI was started. What pi does with an accepted entry was read in the skill loader of pi 1.11.0, and run on synthetic skills:
+
+- The name that the agent sees is the one in the front matter, and the name of the folder only when the front matter has none. So a row can need `folder-name` for a skill that its agent sees as `declared-name`.
+- A folder without a `SKILL.md` of its own gives every skill below it, and each Markdown file at its top that has a description.
+- pi loads nothing from an empty folder, from a `SKILL.md` that has no description or whose front matter cannot be read, or from a file that is not Markdown. The preview accepts all of these with no warning.
+- A skill with `disable-model-invocation: true` is loaded, but the agent does not see it in its list.
+
+For Claude Code, the settings schema in version 2.1.355 says that `off` and `user-invocable-only` both hide a skill from the model, and that `name-only` does not. What a live session shows was not observed.
 
 No approved specification owns the discovery of technologies and skills. `factory-agents#R2` owns what a row accepts and refuses, and that stays as it is. This is a new feature and not a revision.
 
@@ -42,10 +49,12 @@ In this document:
 - a *current* technology is one that the repository already uses;
 - a *candidate* technology is one that a source of the round proposes, and that the repository does not use yet;
 - a *need* is a quality or a kind of work that an item demands and that is no technology, such as accessibility, a data migration or concurrency;
-- a *choice* is the use of a technology, or of a skill for a technology or a need. The two are separate choices;
-- the *state* of a choice is *confirmed*, *declined* or *open*. Only the operator confirms or declines.
+- a *choice* is the use of a candidate technology, or of a skill for a technology or a need. The two are separate choices. A current technology is a fact and not a choice. When a source proposes to replace it, the replacement is a candidate;
+- the *state* of a choice is *required*, *allowed*, *declined* or *open*. Required: the work uses it. Allowed: the work may use it or leave it out. Declined: the operator said no. Open: the operator has not decided. Only the operator takes a choice out of open;
+- a *confirmed* choice is one that is required or allowed.
 
 <!-- assumed: where the plan keeps the choices, and in which existing text an assignment names them, is left to the design. The criteria say what must be readable. -->
+<!-- assumed: a permission has a state of its own, because the pilot turned one into a ban, and a single "confirmed" would turn it into an obligation (source: PLAN of the round, "Why now"; round 0, finding 0.1) -->
 <!-- assumed: the preview reports a doubtful skill and refuses nothing new, so that a row that starts today still starts (source: factory-agents#R2.AC2 and factory-agents#R2.AC4) -->
 
 ### Impact On Existing Contracts
@@ -54,7 +63,7 @@ In this document:
 | --- | --- | --- |
 | Qualify | `factory-herdr-core#R1.AC4` | `R3` adds the skills found for each row to the preview. It still starts nothing and changes nothing. |
 | Preserve | `factory-agents#R2` | The search folders, the refusals, the settings file and the precedence of the row's own settings stay. |
-| Preserve | `factory-commands#R3`, `factory-commands#R4` | A choice travels in the texts that an assignment and a hand-off already carry. |
+| Preserve | `factory-commands#R3`, `factory-commands#R4`, `factory-commands#R7` | A choice travels in the texts that an assignment and a hand-off already carry, and its later states in the questions, answers and decisions that the board already records. |
 | Preserve | `factory-setup#R2`, `factory-setup#R3`, `factory-setup#R6` | New rounds get the changed templates. A product takes them through its usual merge. |
 | Preserve | `slim-review#C2` | The length limits of the roles stay. |
 
@@ -96,45 +105,49 @@ In this document:
 
 #### Acceptance Criteria
 
-1. `R3.AC1` WHEN the assistant proposes a skill for a role, the system SHALL direct it to state how the CLI of that role gets the skill: by a name in the row, by the path of its file, or only after an installation.
-   - Acceptance check: for one skill that lives in a repository, the guide leads to a path in the row or in the plan on pi, and to a path in the plan on Claude Code. For a skill that is only in `~/.agents/skills`, it leads to a name on pi and to an installation on Claude Code. An installation is a command that the operator is asked to run or approve.
-2. `R3.AC2` WHEN a preview shows a row whose skills column names skills, the system SHALL show for each one the file that the row's CLI would be given or would find.
-   - Acceptance check: with the same skill name in the folders of both CLIs, the preview of a pi row and that of a Claude Code row each show their own file. A name that Claude Code finds as a command shows the file of the command. This holds for `agents up --dry-run` and `agents add --dry-run`, which still write nothing.
-3. `R3.AC3` IF an entry of a pi row is a path that leads to no skill text, THEN the preview SHALL say so with the entry and the agent.
-   - Acceptance check: the path of an empty folder is reported. The path of a folder with a `SKILL.md` is not. The exit status is the one of today in both cases.
-4. `R3.AC4` IF the row's own settings turn off a skill that its skills column names, THEN the preview SHALL say so with the skill and the agent.
-   - Acceptance check: a Claude Code row that names a skill and whose settings have it as `off` is reported. The same row without that setting is not. The precedence of the row's own settings does not change.
+1. `R3.AC1` WHEN the assistant proposes a skill for a role, the system SHALL direct it to state how the CLI of that role gets the skill: by a name in the row, by the path of its file, or, when neither is enough, after an installation.
+   - Acceptance check: for one skill that lives in a repository, the guide leads to a path in the row or in the plan on pi, and to a path in the plan on Claude Code. For a skill that is only in `~/.agents/skills`, it leads to a name on pi and to a path in the plan on Claude Code. It leads to an installation only for a skill that is not on the machine, or that must be in the agent's own list, for example because every step needs it. An installation is a command that the operator is asked to run or approve.
+2. `R3.AC2` WHEN a preview shows a row whose skills column names skills, the system SHALL show for each entry every skill file that it leads to, with the name that the skill declares.
+   - Acceptance check: with the same skill name in the folders of both CLIs, the preview of a pi row and that of a Claude Code row each show their own file. On pi the entry `folder-name` shows its file and `declared-name`, and a folder with two skills below it shows both files. A skill that declares no name shows the name of its folder. A name that Claude Code finds as a command shows the file of the command. This holds for `agents up --dry-run` and `agents add --dry-run`, which still write nothing.
+3. `R3.AC3` IF pi would load no skill from an entry of a pi row, name or path, THEN the preview SHALL say so with the entry and the agent.
+   - Acceptance check: these are reported: an empty folder, a folder whose only Markdown file has no description, a `SKILL.md` with no description given by name and given by path, a `SKILL.md` with no front matter, and a `.txt` file. These are not: a folder with a good `SKILL.md`, one whose description is written on several lines, a folder with two good skills below it, and a Markdown file with a description. The exit status is the one of today in every case.
+4. `R3.AC4` IF a setting or the front matter hides from the agent a skill that its row names, THEN the preview SHALL say so with the skill, the agent and the file that hides it.
+   - Acceptance check: on a Claude Code row, `off` and `user-invocable-only` are each reported, in the row's own settings and in the `settings.json` of the searched folder. `name-only` and no setting are not. When both files name the skill, the row's own settings decide. `disable-model-invocation: true` in the front matter is reported on both CLIs. A `settings.json` of the searched folder that cannot be read is reported as not checked. The exit status and the precedence of today do not change.
 5. `R3.AC5` WHILE the caller sets no `CLAUDE_CONFIG_DIR`, the preview of a Claude Code row with named skills SHALL say which folder was searched and that the worker reads another one if the Core server sets its own.
    - Acceptance check: without the variable the preview names the default folder and the condition. With the variable it names that folder and gives no condition, because the start passes it to the worker.
 6. `R3.AC6` WHEN a role moves to the other CLI, the system SHALL direct the assistant to match its skills again before the agent starts.
-   - Acceptance check: the instructions for the move say so, and say that a name can differ between the two CLIs. Following them on a skill whose folder and front matter have different names gives a row that the preview accepts on each CLI, with the name that this CLI uses.
+   - Acceptance check: the instructions for the move say so, and say that the entry of a row can differ between the two CLIs and from the name that the agent sees. Following them on a skill whose folder and front matter have different names gives an entry that the preview accepts on each CLI: the name of the folder or a path on pi, the name in the front matter on Claude Code. Both previews show the same declared name.
 
 ### R4 Carry the confirmed choices to the agent that does the work
 
-**User Story:** As an agent with a fresh context, I want the hand-off to tell me which choices the operator confirmed for this work, so that I follow them and do not turn a proposal or a refusal into a rule.
+**User Story:** As an agent with a fresh context, I want the hand-off to tell me which choices the operator confirmed for this work, so that I follow them and do not turn a proposal, a permission or a refusal into a rule.
 
 #### Acceptance Criteria
 
-1. `R4.AC1` WHEN the interview reaches the team, the system SHALL direct the assistant to ask the operator to confirm or decline each choice.
-   - Acceptance check: a choice that the operator did not answer is open. The assistant does not infer an answer from silence or from a yes to another choice.
-2. `R4.AC2` WHEN the plan is written, the system SHALL direct the assistant to record each choice with its state, its source, the items it is for and, for a confirmed skill, the agents that get it and how.
-   - Acceptance check: a reader who sees only the plan can tell for the Acme SDK who proposed it, whether it was confirmed, for which items, and which file holds its skill for each agent. No choice of the interview is missing from the plan.
+1. `R4.AC1` WHEN the interview presents a choice, the system SHALL direct the assistant to ask the operator whether it is required, allowed or declined.
+   - Acceptance check: "you may use the Acme SDK if it fits" gives allowed. A yes that does not say whether the choice is required or allowed is asked again, not interpreted. A choice that the operator did not answer is open: nothing is inferred from silence or from a yes to another choice. The question about a candidate names the new dependency that it brings, and comes before the queue is agreed, because the answer can change an item. Nobody asks whether a Go repository may use Go.
+2. `R4.AC2` WHEN the plan is written, the system SHALL direct the assistant to record each choice with its state, the operator's words, its source, the items it is for and, for a confirmed skill, the agents that get it and how.
+   - Acceptance check: a reader who sees only the plan can tell for the Acme SDK who proposed it, whether it is required, allowed, declined or open, for which items, and which file holds its skill for each agent. No choice of the interview is missing from the plan.
 3. `R4.AC3` IF a choice is open, THEN the system SHALL direct the agents to treat it as a question, neither required nor forbidden.
    - Acceptance check: an open candidate that needs a new dependency goes to the operator as a reserved decision when the work reaches it. The agent does not add it, and does not write that it is excluded.
 4. `R4.AC4` IF the operator declined a choice, THEN the system SHALL keep the refusal to the items and the reason that the operator gave.
    - Acceptance check: "not for this item, the release is near" is recorded with that item and that reason. An agent on another item does not read it as a ban on the technology.
-5. `R4.AC5` WHEN the orchestrator assigns a step that a recorded choice concerns, the system SHALL direct it to name the choice and its state in the assignment.
-   - Acceptance check: a synthetic assignment is readable on the board of the item and names the technology or need, the state and, for a confirmed skill, its name or path. An assignment that no choice concerns says nothing about choices.
-6. `R4.AC6` WHEN an assignment names a confirmed skill, the system SHALL direct the agent to read it before the work it is for.
-   - Acceptance check: the spec writer, the implementer, the reviewer and the tester each reach this instruction from their role. It works by name and by path, on pi and on Claude Code. No agent is told to read every skill of the plan when it starts.
+5. `R4.AC5` WHEN the orchestrator assigns a step that a recorded choice concerns, the system SHALL direct it to name the choice and its latest state in the assignment.
+   - Acceptance check: a synthetic assignment is readable on the board of the item and names the technology or need, the state and, for a confirmed skill, the name that the agent sees or the path of its file. For the skill of `folder-name` on pi that name is `declared-name`. A skill that is hidden from the agent, or whose two names differ on Claude Code, is given by its path. A decision on the board that is later than the plan gives the state. An assignment that no choice concerns says nothing about choices.
+6. `R4.AC6` WHEN an assignment names a required skill, the system SHALL direct the agent to read it before the work it is for.
+   - Acceptance check: a required skill for an allowed technology is read when the work uses that technology. The spec writer, the implementer, the reviewer and the tester each reach this instruction from their role. It works by name and by path, on pi and on Claude Code. No agent is told to read every skill of the plan when it starts.
 7. `R4.AC7` IF the agent cannot find or load the named skill, THEN the system SHALL direct it to say so on the board and not to install one.
    - Acceptance check: a note names the skill and where it was looked for. The work goes on when the plan and the specification are enough without it. Otherwise the step ends as blocked.
+8. `R4.AC8` WHEN an assignment names a choice as allowed, the system SHALL direct the agent to decide whether to use it and to give the reason in its hand-off.
+   - Acceptance check: for "you may use the Acme SDK if it fits", a hand-off that uses the SDK and one that leaves it out are both good when they give the reason. The agent does not ask the operator again, and writes the SDK neither as required nor as excluded. The permission covers the dependency that the question named, for the items it named. Any other new dependency stays a decision of the operator. The next agent finds the decision in the hand-off and does not take it again.
+9. `R4.AC9` WHEN a choice appears or gets an answer during the round, the system SHALL direct its record on the board, with the facts that `R4.AC2` asks for.
+   - Acceptance check: an open candidate that the operator then allows is named as allowed in the next assignment, and the question does not come back. A candidate that an agent first finds in a document during the round is recorded as open, with its source. The records are the questions, answers and decisions that the board already has.
 
 ## Non-Functional Requirements
 
 - `NFR1` **Small context.** An agent gets the skills confirmed for its work, not all that were found. Bridges: `R4.AC5`, `R4.AC6`.
 - `NFR2` **Privacy.** No private name leaves the machine through a search. Bridges: `R2.AC2`.
-- `NFR3` **Offline evidence.** Every criterion can be checked with synthetic sources, scratch homes and the fake Core, with no model call, network request or personal skill folder. For an instruction, what is checked is that the text is there, reachable and consistent, not that a live model follows it. Bridges: `R1.AC2`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R4.AC5`.
+- `NFR3` **Offline evidence.** Every criterion can be checked with synthetic sources, scratch homes and the fake Core, with no model call, network request or personal skill folder. For an instruction, what is checked is that the text is there, reachable and consistent, not that a live model follows it. Bridges: `R1.AC2`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R4.AC5`, `R4.AC9`.
 
 ## Constraints And Dependencies
 
@@ -144,11 +157,14 @@ In this document:
 - `C4` The feature `engineering-principles` comes first. `R2.AC1` uses the principles that it ships, and the roles are shared with it.
 - `C5` The feature `launch-safety` adds the telemetry choice to the same preview and changes the same package. The design names which of the two is merged first.
 - `C6` The feature `intent-and-reuse` builds on this one. It compares decisions with their sources and weighs alternatives. This feature only records the choices and carries them.
-- `C7` Installing a skill and adding a dependency stay decisions of the operator.
+- `C7` Installing a skill and adding a dependency stay decisions of the operator. A confirmed candidate is such a decision, for the dependency and the items that the question named.
+- `C8` What the preview says about pi follows the loading rules of pi 1.11.0, and a later version can change them. It does not apply the ignore files of a folder, and it does not find every error of YAML syntax that makes pi refuse a file, because that needs a parser that `C1` excludes. When two skills declare one name, pi keeps the first, and the preview shows the same name twice.
+- `C9` For Claude Code the preview reads the row's own settings and the `settings.json` of the searched folder. Settings of a project or of an organization can hide a skill too, and the preview does not read them.
 
 ## Open Questions
 
-- What pi and Claude Code do by themselves with a skill whose folder and front matter have different names was not observed. The table above shows only what `bin/factory` accepts. If a CLI differs from it, the fix is a revision of `factory-agents#R2`.
+- Which name Claude Code shows to the agent for a skill whose folder and front matter have different names was not observed. `bin/factory` accepts the one in the front matter. If Claude Code uses the other, the fix is a revision of `factory-agents#R2`. Default: `R4.AC5` gives the path of such a skill.
+- That a setting in the operator's own `settings.json` still holds in a worker follows from the generated file, which has an entry only for the skills that the row does not name. It was not observed in a live session. Default: `R3.AC4` reports it.
 - When the caller sets no `CLAUDE_CONFIG_DIR` and the Core server has one, the worker can read another folder than the one checked. This follows from the code and was not reproduced. `R3.AC5` states the limit. Whether the start can also pass the default folder without side effects on Claude Code needs a check on the real CLI. Default: state the limit only.
 
 ## Out Of Scope
