@@ -35,15 +35,15 @@ A principle is selected when a role takes a decision that it helps with and no r
 | spec | `principle-subtract-before-you-add` | when a design adds a layer, a guard or a format next to one that exists |
 | spec | `principle-make-operations-idempotent` | when a step that changes state can be interrupted or run twice |
 | spec | `principle-sequence-verifiable-units` | when a task could be checked only after a later one is done |
-| spec | `principle-attack-the-premise` | when two fixes failed the same proof and you are asked what both assumed |
+| spec | `principle-attack-the-premise` | when you are asked what two fixes both assumed |
 | implementer | `principle-laziness-protocol` | when you are about to add an abstraction, an option or a file that the task does not name |
 | implementer | `principle-fix-root-causes` | when a guard, a retry or a longer timeout would make a failure stop |
 | implementer | `principle-test-behavior-not-implementation` | when a test would look at an internal, or fails after a change that kept the behaviour |
 | reviewer | `architect` | when a design or a change gives a state a second owner, or a task a second way to be done |
 | reviewer | `principle-subtract-before-you-add` | when something new does what an existing part could do |
-| reviewer | `principle-attack-the-premise` | when two fixes failed the same proof and you are asked what both assumed |
+| reviewer | `principle-attack-the-premise` | when you are asked what two fixes both assumed |
 | reviewer | `principle-fix-root-causes` | when a fix adds a guard, a retry or a longer timeout |
-| reviewer | `principle-test-behavior-not-implementation` | when you doubt that a test would fail without the behaviour it names |
+| reviewer | `principle-test-behavior-not-implementation` | when a test looks at an internal, or would fail after a change that keeps the behaviour |
 | tester | `principle-prove-it-works` | when what you have for a step is an exit status, a log or a report, and not the result itself |
 | tester | `principle-explain-the-number` | when a step reports a time, a size or a rate |
 
@@ -126,7 +126,7 @@ The two other forms of `R3.AC3`, a relative link and a path `skills/<name>/SKILL
 - No command counts or enforces a record. The retrospective counts them by reading, for as long as the adoption is on trial.
 - `copy`, `lint` and `caught` move from `tests/lint.test.sh` to `tests/lib.sh`, so that the new cases use them instead of a second copy.
 
-A probe in a disposable clone, with all eleven texts, the five lines, the rule and the check, supports the shape. `tests/lint.sh` passed with 17 entries. Eleven broken copies failed with the lines above and two controls passed, also with Python 3.9.6 for the check itself. `tests/formats.test.sh` carried a record of each of the five roles to its board. The packages `internal/setup`, `internal/view` and `internal/checks` passed, and so did the selected tests of `internal/cli`. The start of each role grew by 446 to 870 bytes, and the plan by 992.
+A probe in a disposable clone, with all eleven texts, the five lines, the rule and the check, supports the shape. `tests/lint.sh` passed with 17 entries. Eleven broken copies failed with the lines above and two controls passed, also with Python 3.9.6 for the check itself. `tests/formats.test.sh` carried a record of each of the five roles to its board. The packages `internal/setup`, `internal/view` and `internal/checks` passed, and so did the selected tests of `internal/cli`. The start of each role grew by 446 to 863 bytes, and the plan by 992.
 
 ## Failure Modes And Tradeoffs
 
@@ -137,7 +137,7 @@ A probe in a disposable clone, with all eleven texts, the five lines, the rule a
 - **Advice read as a rule.** The plan states the order, and each text says in its last section what its readers may do. `fix-root-causes` and `subtract-before-you-add` speak of changing code, and a reviewer reads them too: that section is what keeps `R3.AC2` true.
 - **A product factory that already exists.** It keeps its roles and plan until its usual merge. When a person takes the roles and not the plan, the role points to a rule that is not there. The merge shows both files, and nothing detects a partial choice. Accepted: it is the same for every rule that a role takes from the plan.
 - **Longer lines.** Entries are kept in one line because the limit counts lines. The limit does not see the growth in bytes, so the numbers of the probe are given above.
-- **Existing proofs that read these files.** `tests/lint.sh` and `tests/formats.test.sh` are proofs of several approved features. `slim-review` and the hand-off instructions have Go tests on the roles and the plan. All of them passed on the probe. `tests/lint.test.sh` was not run there with the moved helpers: the implementation runs it. No approved proof changes its text or its expected line.
+- **Existing proofs that read these files.** `tests/lint.sh` and `tests/formats.test.sh` are proofs of several approved features. `slim-review` and the hand-off instructions have Go tests on the roles and the plan. All of them passed on the probe. `tests/lint.test.sh` passed in a second probe, with the helpers moved to `tests/lib.sh`. No approved proof changes its text or its expected line.
 
 ## Verification Plan
 
