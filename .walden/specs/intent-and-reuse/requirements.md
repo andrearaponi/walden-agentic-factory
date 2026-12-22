@@ -1,0 +1,176 @@
+---
+walden_schema_version: v1alpha1
+status: in-review
+approved_at: 
+last_modified: 2026-12-22T12:47:14Z
+approved_fingerprint: 
+---
+
+# Requirements Document
+
+## Introduction
+
+<!-- assumed: phase approvals are given by the operator's assistant after an independent round 0 of each phase, requirements included (decision of the operator, 2026-12-22) -->
+
+A specification can pass all of its proofs and still not be what the operator asked for. In a pilot a proposal to use an SDK was lost on the way, and a permission came back as a ban. Nobody compared the text with its source, and nobody else read the requirements before they were approved. This feature makes the agents compare what was asked with what was written, in both directions, weigh what exists before they build, and have risky requirements read by an independent reviewer.
+
+What the base has today:
+
+- The spec role asks for requirements with one response per criterion, failure behaviour and exclusions. It does not ask to compare them with the source of the item, or to say which constraints the writer added.
+- The requirements are approved "as soon as they are in review", and the approval can be delegated to the agent that wrote them. The orchestrator role says that "the requirements need no reading".
+- The command already supports such a reading. A round 0 can be on `requirements`, and `factory approve` refuses requirements whose round 0 found a blocker or a major, or whose text changed after it (`factory-checks#R2.AC4`). Without a round 0 it approves them (`factory-commands#R8.AC2`, `factory-checks#R2.AC3`). What is missing is a rule that says when to ask for one.
+- The reviewer checks the premise, the criteria, the proofs and the reach of a specification. It is not told to look for what the source had and the text lost.
+- A Walden design has a section for the options considered. No role says that reuse must be one of them, or that an option which needs the operator's consent stays an option.
+
+The pilot itself is not in this repository. Its two failures are taken from the plan of the round and are reproduced below with synthetic names only.
+
+No approved specification owns the comparison of a specification with its source, the choice between reuse and building, or the moment at which requirements are read. This is a new feature and not a revision. The two criteria that let requirements pass without a round 0 stay as they are.
+
+In this document:
+
+- a *source* of an item is its issue or document, what these link to, the row of the item in the plan, and the operator's answers and decisions about it. A later answer or decision of the operator prevails over an earlier source;
+- the *state* of a statement of a source is *required*, *allowed*, *declined* or *open*, with the meaning that `skill-discovery` gives to these words for a technology or a skill. What the source asks the product to do is required. What it permits is allowed. What the operator refused is declined, for the items and the reason given. What somebody proposes and the operator has not decided is open;
+- a *difference* is a statement that the specification *lost*, one whose state or scope it *changed*, or one that it *added* with no source. New words for the same statement are no difference;
+- a *new part* is a component, a protocol, a format, a client, a tool or a harness that the product or its checks do not have yet;
+- a *risk* is one of the conditions of `R4.AC1`.
+
+<!-- assumed: one vocabulary for the states, taken from skill-discovery, so that a choice does not change its meaning between the plan and the specification (source: skill-discovery, requirements in review) -->
+<!-- assumed: the comparison and the stated risks travel in the texts that end a step or submit a review. No new command, event field, gate or board section for this iteration. This is a choice and not a rule against adding one later. -->
+<!-- assumed: the orchestrator confirms that no risk applies, because it is the first agent other than the writer that handles the text, and the step costs no reading by a reviewer (source: plan of the round, "The writer cannot unilaterally clear risk") -->
+<!-- assumed: R4.AC1 adds to the list of the plan a new major version of a dependency in use, and a format or a client built by hand, because each carries the risk of the entry it stands next to (source for the rest of the list: plan of the round, "Policy B") -->
+<!-- assumed: where the rules are written, and whether the comparison is a procedure of its own, is left to the design -->
+
+### Impact On Existing Contracts
+
+| Operation | Existing contract | Proposed effect |
+| --- | --- | --- |
+| Preserve | `factory-commands#R8.AC2`, `factory-checks#R2.AC3` | The command still approves requirements that have no round 0. The roles say when to ask for one. |
+| Preserve | `factory-commands#R8.AC4`, `factory-commands#R8.AC6`, `factory-checks#R2.AC4` | They already hold an approval back after a round 0 of the requirements with a blocker or a major, or after a change of the text. |
+| Preserve | `slim-review#C1`, `slim-review#C2` | The round 0 of the design and of the tasks, the verdicts, the severities and the length limits of the roles stay. Risky requirements get one reading more. |
+| Preserve | `factory-commands#R4`, `factory-commands#R6`, `board-views#R3` | The comparison is written in texts that these commands already carry to the board. |
+| Preserve | `factory-setup#R2`, `factory-setup#R3`, `factory-setup#R6` | New rounds get the changed templates. An existing round keeps its files, and a product takes the change through its usual merge. |
+
+## Requirements
+
+### R1 Compare the specification with its source, in both directions
+
+**User Story:** As the operator, I want every difference between what I asked and what was written to be visible, so that nothing is lost, hardened or invented without my knowledge.
+
+The synthetic source of the checks below says: "Export the report as CSV. We could use the Acme SDK for this. You may drop the old text format. Do not change the import for this release."
+
+#### Acceptance Criteria
+
+1. `R1.AC1` WHEN the spec writer ends a phase of a specification, the system SHALL direct the writer to compare the phase with the sources of the item in both directions.
+   - Acceptance check: from source to text, each of the four sentences has its place: a criterion, a constraint, an exclusion or an open question. From text to source, each criterion, constraint and exclusion has a sentence behind it or is marked as the writer's own. The approved requirements are not the only source for the design and the tasks: an Acme SDK that the requirements already lost is still found at the design.
+2. `R1.AC2` WHEN a statement of a source enters a specification, the system SHALL direct the writer to keep its state and its scope.
+   - Acceptance check: the CSV export is required. The Acme SDK is open: "shall use the Acme SDK" and "no external SDK" both fail. Dropping the text format is allowed: neither "shall remove" nor "shall keep" passes as the operator's word. The import is out of scope for this release, not for good. After the operator answers "use the SDK", it is required, whatever the issue said.
+3. `R1.AC3` WHEN the comparison ends, the system SHALL direct the writer to list in the hand-off each difference with the sentence of the source, the place in the text and the reason.
+   - Acceptance check: a reader of the board of the item sees what was lost, changed and added, without opening the source. When there is no difference, one line says so and names the sources that were compared. No separate report is asked for, and the statements that match are not listed.
+4. `R1.AC4` IF a phase loses or weakens a required statement, or turns an open or allowed one into an obligation or a ban, THEN the system SHALL direct the writer to correct the text, or to ask the operator, before the phase goes to approval.
+   - Acceptance check: a hand-off that lists "Acme SDK excluded, to keep the change small" as a difference is not enough: the reason of the writer does not decide for the operator. The same exclusion with an answer of the operator behind it passes. In the design, an agent that may decide an allowed choice can leave it out with its reason, because leaving it out is no ban.
+5. `R1.AC5` IF a source cannot be read, or two sources disagree and no later answer of the operator settles it, THEN the system SHALL direct the writer to record an open question.
+   - Acceptance check: a linked document that nobody can open is named as not compared, and the hand-off does not say "no difference" for it. For an issue that asks for CSV and a linked document that asks for JSON, the text does not choose one in silence.
+6. `R1.AC6` WHEN the reviewer makes a round 0, the system SHALL direct the reviewer to make its own comparison with the sources before it reads the writer's list.
+   - Acceptance check: the writer's hand-off says "no difference" and the specification has lost the Acme SDK. Following its role, the reviewer reaches the sentence of the source and reports a finding that quotes it. This holds for a round 0 on the requirements, on the design and on the tasks, so an item whose requirements had no reading is compared by a second agent at its design.
+7. `R1.AC7` WHEN the plan of a round is written, the system SHALL direct the assistant to show the operator each statement of the interview and of the sources that the plan leaves out or changes.
+   - Acceptance check: with the synthetic source, a plan whose row says only "CSV export" gives three lines before the operator's OK: the SDK, the text format and the import. A plan that carries them gives none. The choices about technologies and skills are recorded as `skill-discovery` says, and are not asked twice.
+8. `R1.AC8` WHEN the holder of a maintenance item ends its work, the system SHALL direct the holder to compare the result with the source of the item in the same way.
+   - Acceptance check: the hand-off of an item that has no specification names what was asked and not done, and what was done and not asked, or says that there is no difference. The reviewer's first pass on the item checks this against the source. A result that changes a promised behaviour goes back as a feature or a revision.
+
+### R2 Tell constraints from technical choices
+
+**User Story:** As the reader of a specification, I want to know which limits come from the operator and which from the writer, so that a preference does not close a better design.
+
+#### Acceptance Criteria
+
+1. `R2.AC1` WHEN the requirements hold a constraint or an exclusion, the system SHALL direct the writer to name its source or to mark it as the writer's own choice.
+   - Acceptance check: "no new runtime dependency" names the rules file of the repository that says so. "Files up to 10 MB", which nobody asked for, is marked as assumed. A later agent can change what is marked with a reason, and cannot do so with what has a source.
+2. `R2.AC2` IF a criterion or a constraint fixes a technology, a structure or a tool that no source requires, THEN the system SHALL direct the writer to state the result that is needed and to leave the means to the design.
+   - Acceptance check: "SHALL write the CSV with a streaming parser of our own" becomes a criterion on the file that a user gets, and the parser is one option of the design. A means that the operator required stays in the requirements, with the operator's words.
+
+### R3 Weigh what exists before building
+
+**User Story:** As the operator, I want a design to look at what exists and compare it fairly, so that the factory does not build and maintain what it could reuse.
+
+#### Acceptance Criteria
+
+1. `R3.AC1` WHEN an item needs a new part, the system SHALL direct the writer to look for an existing solution and to record what it found in each place.
+   - Acceptance check: the places are the repositories of the item, the standard library and the platform, the dependencies in use, the technologies that a source proposes, and what is publicly available. For each the record says found, not found, or not checked and why. "Not checked, no network" does not read as "nothing exists". A name that is not public stays out of any search outside the machine.
+2. `R3.AC2` WHEN a design introduces a new part, the system SHALL direct the writer to compare at least one way to reuse with the smallest own solution, against the criteria of the item.
+   - Acceptance check: the options of the design name for each what it covers, what it leaves to build, what it costs to keep, and the observation behind it. Every open or allowed technology of the item is one of the options. When nothing reusable was found, one line that points to the record of `R3.AC1` is enough.
+3. `R3.AC3` IF a design builds by hand what an existing solution already does, THEN the system SHALL direct the writer to name the criterion or the sourced constraint that the existing solution fails.
+   - Acceptance check: "the repository allows only the standard library", with the rules file that says so, passes. "It is simple enough to write" and "it would need the operator's consent" do not. A failure that was not observed or read in its documentation is stated as not confirmed.
+4. `R3.AC4` IF the option that the writer recommends needs a decision reserved to the operator, THEN the system SHALL direct the writer to ask with the options, their costs and the recommendation.
+   - Acceptance check: for a dependency that is not in the repository, the question gives the reuse and the own solution side by side. Until the answer, the text neither adopts the dependency nor excludes it, and the own solution is not chosen only because it needs no answer. An answer that the operator already gave for that dependency and that item is not asked again.
+5. `R3.AC5` WHILE an item introduces no new part, the system SHALL ask for no search and no comparison of solutions.
+   - Acceptance check: a change of a message or of one condition in existing code goes through its phases with nothing written about reuse, and the reviewer does not report that as a finding.
+
+### R4 Have risky requirements read by an independent reviewer
+
+**User Story:** As the operator, I want risky or doubtful requirements read by somebody who did not write them, so that a wrong premise is found before a design rests on it, and ordinary items do not wait.
+
+#### Acceptance Criteria
+
+1. `R4.AC1` The system SHALL give the spec writer, the orchestrator and the reviewer one and the same list of the risks that require an independent reading of the requirements.
+   - Acceptance check: the list has: a new dependency or framework, or a new major version of one in use; a protocol, format or client built by hand; a choice between architectures that would change most of the design; a change of an approved specification or of an interface that others use; authentication or sensitive data; a new system of verification; a scope that differs from the source; a constraint with no source; and any uncertainty, such as an unconfirmed cause, an unread source or an open choice on which the text rests. It is written in one place, which the three roles reach.
+2. `R4.AC2` WHEN the spec writer ends the requirements, the system SHALL direct the writer to state in the hand-off which risks apply, or that none does and why.
+   - Acceptance check: "CSV export: none; no new part, no approved specification touched, all sources read" passes, and "low risk" does not. A dependency that the operator already allowed is still a risk: the consent is not a reading.
+3. `R4.AC3` WHILE no other agent has confirmed how the requirements go on, the system SHALL direct the spec writer to leave them unapproved.
+   - Acceptance check: with the approvals delegated to the spec agent, following its role ends the step `requirements` with the document in review and no approval in the log. This holds when the writer found no risk too.
+4. `R4.AC4` WHEN the spec writer hands over the requirements, the system SHALL direct the orchestrator to check the stated risks and differences against the sources and the list.
+   - Acceptance check: the hand-off says "none", and the text names a dependency that the manifest does not have. Following its role, the orchestrator finds the risk. The check adds risks and never removes one that the writer stated, and the orchestrator does not judge whether the text is good.
+5. `R4.AC5` IF the writer or the orchestrator finds a risk or is in doubt, THEN the system SHALL direct the orchestrator to assign a round 0 on the requirements to a reviewer before their approval.
+   - Acceptance check: with a scratch round, the assignment that the role gives is accepted by `bin/factory`, a round 0 with one major makes `factory approve <item> requirements` refuse, and a clean one on the corrected text lets it pass. The agent that wrote the requirements never makes this reading.
+6. `R4.AC6` WHEN neither of them finds a risk or has a doubt, the system SHALL direct the orchestrator to go on to the approval without a reading of the requirements.
+   - Acceptance check: with a scratch round, the requirements are approved with no round 0 and the approval names none, as today. When the approval is the spec agent's, it gives it at the start of its step `design`, as it does for a design at the start of `tasks`: the ordinary item gets no additional step.
+7. `R4.AC7` WHILE a reading of the requirements is due, the system SHALL accept only a round 0 of the reviewer with no blocker and no major as its end.
+   - Acceptance check: a writer that takes the risky sentence out after it was found, or that explains why the risk is small, still gets the reading, on the new text. An answer of the operator to the open question does not replace it either.
+8. `R4.AC8` IF the reading is due and no reviewer can take it, THEN the system SHALL direct the orchestrator to leave the requirements in review.
+   - Acceptance check: with the only reviewer busy or gone, the item waits, no approval is asked for, no other role reads in its place, and the other items go on. A lasting absence goes to the assistant as a question.
+9. `R4.AC9` IF requirements were approved without a reading that was due, THEN the system SHALL direct the orchestrator to get that reading before it assigns the next phase.
+   - Acceptance check: the command does not refuse such an approval, because `factory-commands#R8.AC2` stays. With a scratch round, a round 0 on the requirements is accepted after the approval, and a major in it sends the item to `fixes` and not to `design`. The corrected text goes through Walden's review again before it is approved again. A clean reading leaves the approval as it is.
+10. `R4.AC10` IF a risk appears after the approval of requirements that nobody else has read, THEN the system SHALL direct the agent that finds it to state it in the text that ends its step.
+    - Acceptance check: a design that turns out to need a new protocol says so in its hand-off, and the reviewer of the design reads the requirements for that risk in the same round 0. A finding on the requirements sends the item back to them. A risk that is found during the implementation takes the path that sends an approved specification back.
+
+### R5 Tell one story in every text
+
+**User Story:** As a maintainer, I want the roles, the plan and the guides to give one rule for the reading of requirements, so that an agent does not follow the old one.
+
+#### Acceptance Criteria
+
+1. `R5.AC1` The system SHALL say in every text about the approval of requirements that risky or doubtful ones are read first and the others are not.
+   - Acceptance check: this holds in the roles of the spec writer, the orchestrator and the reviewer, in the plan template, in the interview, in the guide for a running round, in `SKILL.md` and in `README.md`, wherever they speak of it today. The sentences "approved as soon as they are in review" and "the requirements need no reading" are gone.
+2. `R5.AC2` IF a role or the plan of a new round loses the way to the list of risks, or gets one of the old sentences back, THEN the repository's checks SHALL fail and name the file.
+   - Acceptance check: a copy of the tree with the pointer removed from one role fails, and so does a copy with an old sentence put back in the orchestrator role. The unbroken tree passes.
+3. `R5.AC3` The system SHALL list these rules among the practices that no round has judged yet, with the observation that will judge them.
+   - Acceptance check: the entry names what a retrospective counts, such as the readings of requirements, the blockers and majors they found, and the differences found after an ordinary approval. It claims no gain in quality, time or cost.
+
+## Non-Functional Requirements
+
+- `NFR1` **Proportion.** An item with no risk and no new part gets no additional step, only the comparison in a text that its hand-off already has. Bridges: `R1.AC3`, `R3.AC5`, `R4.AC6`.
+- `NFR2` **Offline evidence.** Every criterion can be checked with synthetic items, a scratch round and the fake Core, with no model call and no network request. For an instruction, what is checked is that the text is there, reachable and consistent, not that a live model follows it. Bridges: `R4.AC5`, `R4.AC6`, `R4.AC9`, `R5.AC2`.
+- `NFR3` **Small context.** What a role holds from its start grows by pointers and short rules, within its present limit of lines. Bridges: `R4.AC1`.
+
+## Constraints And Dependencies
+
+- `C1` No new runtime dependency: Go standard library, Bash 3.2, Python 3.9 for the checks (constitution, invariant 1).
+- `C2` pi and Claude Code stay supported in the same way (plan of the round, "Boundaries").
+- `C3` The limits of `tests/lint.sh` hold unchanged, as `slim-review#C2` asks. With `engineering-principles` the reviewer role has 67 of its 68 lines and the orchestrator 72 of 80, so the text of the reviewer replaces or joins lines and does not add several.
+- `C4` The feature `engineering-principles` comes first. It gives the principles that help with these decisions. Here a principle never replaces the comparison or the reading.
+- `C5` The feature `skill-discovery` comes first. It owns the states of a choice, the record of the choices about technologies and skills, and who may decide them. This feature reads those records and does not write a second one. Its requirements are not approved yet: a change in the meaning of the states changes `R1.AC2`.
+- `C6` The features `verification-design` and `review-convergence` build on this one. The first decides how to weigh a harness, and the second when a review stops. Here a new system of verification is only a risk that needs a reading.
+- `C7` A decision that the plan reserves to the operator stays reserved. The comparison and the reading show a difference; they do not decide it.
+- `C8` Examples use synthetic names only (constitution, invariant 4).
+
+## Open Questions
+
+- `factory approve` cannot tell that a reading was due, so `R4.AC3` and `R4.AC5` rest on the text of the roles and on two agents. A refusal by the command would need a record of the risk in the log and a revision of `factory-commands#R8.AC2` and `factory-checks#R2.AC3`. Default: no revision now, and `R4.AC9` repairs what slipped through. The retrospective of `R5.AC3` says whether the text was enough.
+- Whether an orchestrator on a mid-tier model notices a risk that the writer missed is not known. No offline check can show it. The round 0 of the design is the second net (`R1.AC6`).
+
+## Out Of Scope
+
+- A command, a gate, a score or a status line for the comparison or for the risks.
+- A change of `factory approve`, and of when a design or a task plan is read.
+- The choice of the team, of the number of reviewers and of who approves.
+- Deciding which technology is right. The feature asks for a fair comparison and leaves the choice to whoever owns it.
+- Changes to rounds that already exist, live model trials, and claims about quality, time or cost.
