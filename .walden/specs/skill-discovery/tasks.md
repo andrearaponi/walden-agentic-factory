@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-22T16:58:15Z
-last_modified: 2026-12-22T16:58:15Z
+last_modified: 2026-12-22T17:32:35Z
 approved_fingerprint: sha256:90110a4dc428914a342bf32b23e4ee280d062e5862457e7a5c49edf5ba296010
 source_design_approved_at: 2026-12-22T16:03:05Z
 source_design_fingerprint: sha256:f6be2bb4b482a8b2a583fc12cc6fcfcdb3a78db179898a2188cbeb957f30d85e
@@ -33,7 +33,7 @@ The approved design holds the wording and the rules: the part "Choices", the sen
 
 **For the code review.** No proof reads whether a clause makes sense in its place. The review reads the texts against the acceptance checks, points 1 to 4 above included, and tries the mutations that each task names.
 
-- [ ] 1. Show in the preview which skills a row gives, and what hides them
+- [x] 1. Show in the preview which skills a row gives, and what hides them
   - Requirements: `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `NFR3`, `C1`, `C2`, `C5`, `C8`, `C9`
   - Design: The preview, Shared files and merge order, Testability Matrix (G1, G2)
   - Add the reader of a skill file, the walk of a pi entry and the reader of `skillOverrides` to `internal/agents/skills.go`. `applySkills` hands the resolved entries and the row's own overrides to the plan of the row, and `preview` prints the lines after the command of the row. What is accepted, the refusals, the command, the settings file and the exit status stay. A live start does none of this work.
@@ -63,7 +63,7 @@ The approved design holds the wording and the rules: the part "Choices", the sen
       expect_output: "--- PASS: TestSkillDiscoveryR3AC6 ("
       covers: ["R3.AC2", "R3.AC3", "R3.AC4", "R3.AC5", "R3.AC6"]
 
-- [ ] 2. Say who hid a skill, for each CLI, with `agents skill`
+- [x] 2. Say who hid a skill, for each CLI, with `agents skill`
   - Requirements: `R3.AC8`, `NFR2`, `NFR3`, `C1`, `C2`, `C8`, `C9`
   - Design: The command `agents skill <path>...`, The preview, Testability Matrix (G1, G3)
   - Add the reader of the exclusions of pi, the lookup for Claude Code and the command, for the assistant, in `internal/agents` and `internal/cli/agents.go`. The preview of a pi row uses the same reader for what the operator turned off for pi, with one "not checked" line for a row. List `agents skill` among the subcommands in `SKILL.md`.
@@ -110,7 +110,7 @@ The approved design holds the wording and the rules: the part "Choices", the sen
       expect_output: "--- PASS: TestSkillDiscoveryR3AC8Command ("
       covers: ["R3.AC8"]
 
-- [ ] 3. Hold the choices in the plan, and lead every role to them
+- [x] 3. Hold the choices in the plan, and lead every role to them
   - Requirements: `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `R4.AC6`, `R4.AC7`, `R4.AC8`, `R4.AC10`, `R4.AC11`, `R4.AC12`, `NFR1`, `C3`, `C4`, `C6`, `C7`
   - Design: The part "Choices" of the plan, The roles
   - Add "Choices" at the end of "Queue" in `assets/factory/PLAN.md`, with the two tables and the rules, and the two sentences in "Repositories" and "On Claude Code". Add the sentence to the four working roles and the two bullets to the orchestrator's. The monitor stays as it is, and so do the limits of the roles.
@@ -126,7 +126,7 @@ The approved design holds the wording and the rules: the part "Choices", the sen
       expect_output: "--- PASS: TestChoicesR4AC12Plan ("
       covers: ["R4.AC2", "R4.AC3", "R4.AC4", "R4.AC5", "R4.AC6", "R4.AC7", "R4.AC8", "R4.AC10", "R4.AC11", "R4.AC12"]
 
-- [ ] 4. Guide the assistant from discovery to the record of each choice
+- [x] 4. Guide the assistant from discovery to the record of each choice
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R3.AC1`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `R4.AC1`, `R4.AC2`, `R4.AC9`, `R4.AC12`, `NFR2`, `C2`, `C4`, `C7`
   - Design: The guide of the assistant
   - Change `references/interview.md`, `references/agent-clis.md`, `references/running.md`, `SKILL.md` and `assets/factory/RETRO.md` as the design says, with points 1, 2 and 4 above. The numbers of the questions stay. "Choices" takes the place of the bullet "Name each skill". `agent-clis.md` names the versions that were read, and what neither the preview nor the command reads.
@@ -145,7 +145,7 @@ The approved design holds the wording and the rules: the part "Choices", the sen
       expect_output: "--- PASS: TestChoicesR4AC12Guide ("
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R1.AC4", "R2.AC1", "R2.AC2", "R2.AC3", "R2.AC4", "R3.AC1", "R3.AC6", "R3.AC7", "R3.AC8", "R4.AC1", "R4.AC2", "R4.AC9", "R4.AC12"]
 
-- [ ] 5. Take a choice through the boards, end to end
+- [x] 5. Take a choice through the boards, end to end
   - Requirements: `R4.AC5`, `R4.AC9`, `R4.AC10`, `R4.AC11`, `NFR3`, `C2`
   - Design: Verification Plan, Testability Matrix (G4, G5, G6)
   - Extend the walk of `tests/formats.test.sh` on its item, after the count of the decisions and before the implementation: registered workers on the fake Core, the commands of the roles, the real binary. Each text is a literal with a word of its own.
