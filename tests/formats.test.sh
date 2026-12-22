@@ -214,6 +214,34 @@ run() {
 }
 fills() { sed -e 's/<item>/A1/g' -e 's/<id>/A1/g' -e 's/<repo>/lib/g' -e 's/<name>/feat-b/g' -e 's/<feature>/feat-b/g' "$@"; }
 
+# The record of a decision that a principle was applied to, one for each command that carries
+# one: the five parts that the rule of the plan asks for, and a word of its own, so that a line
+# of a board can only come from its own command.
+REC_SPEC='principle-subtract-before-you-add; decision: a second cache or the one that exists; option: the one that exists; changed: yes, a second one had no reader; observation: heron, a search finds one reader.'
+REC_IMPL='principle-fix-root-causes; decision: a retry or the order of two writes; option: the order; changed: yes, the retry hid the order; observation: otter, the second write came first.'
+REC_REVIEW='principle-test-behavior-not-implementation; decision: keep the test or ask for another; option: keep it; changed: no, it reads what a user reads; observation: lynx, it fails with the output gone.'
+REC_TEST='principle-prove-it-works; decision: pass the step on the exit status or on the page; option: the page; changed: yes, the status was 0 and the page empty; observation: finch, no row on the page.'
+REC_ITEM='principle-sequence-verifiable-units; decision: which item to hand out first; option: the one that others build on; changed: no, the queue had it first; observation: bison, two items name it.'
+REC_ROUND='principle-separate-before-serializing-shared-state; decision: one outcome file or two; option: two; changed: yes, two agents would write one; observation: walrus, both steps name the file.'
+# The criteria of engineering-principles that a check of the walk broke.
+BROKEN=""
+# under <criterion> <command ...>: a check of that criterion.
+under() {
+  local criterion=$1 before=$FAILED; shift
+  "$@"
+  if [ "$FAILED" -gt "$before" ]; then BROKEN="$BROKEN $criterion"; fi
+}
+# whole <name> <record> <file>: the whole record is in the file.
+whole() {
+  if grep -q -F -- "$2" "$3" 2> /dev/null; then pass "$1"
+  else fail "$1" "no line holds: $2" "in $3:" "$(tail -n 8 "$3" 2> /dev/null)"; fi
+}
+# without <name> <text> <file>: no line of the file holds the text.
+without() {
+  if [ -f "$3" ] && ! grep -q -F -- "$2" "$3"; then pass "$1"
+  else fail "$1" "a line holds it, or no file: $3" "$2"; fi
+}
+
 ADD=$(named orchestrator 'item add')
 add() { printf '%s\n' "$ADD" | sed -e "s/<id>/$1/" -e "s/<name>/$2/g" -e "s/<feature>/$2/g" -e 's/<repo>/lib/g' \
   -e 's/<title>/Title/' -e 's/<kind>/feature/' -e 's/<source>/PLAN.md/'; }
@@ -280,21 +308,36 @@ expect_eq "the spec agent approves the requirements it holds" "$?" "0"
 document requirements approved
 as t-spec "done" A1 --step design --text "too early"
 expect_eq "a design cannot be closed while the step is the requirements" "$?" "1"
-run "the spec agent's command closes the requirements" t-spec "$(close_spec requirements)"
+CLOSE=$(close_spec requirements)
+under R2.AC2 expect_no_grep "the closing text of the requirements says nothing of principles" '[Pp]rinciple' <(echo "$CLOSE")
+under R2.AC2 run "the spec agent's command closes the requirements" t-spec "$CLOSE"
+under R2.AC2 expect_grep "and the step is closed on the board" "^DONE A1 requirements @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 run "the orchestrator assigns the design" t-orchestrator "$(assign t-spec design)"
 document design in-review
-run "and the same command closes it" t-spec "$(close_spec design)"
+# The orchestrator holds no step: its two commands are those of the rule of the round.
+RULE=$(grep '^- \*\*Principles\.\*\*' "$F/PLAN.md")
+NOTE_ITEM=$(printf '%s\n' "$RULE" | grep -o '`bin/factory note <item> [^`]*`' | tr -d '`' | sed 's|^bin/factory ||' | fills -e "s|<the record>|$REC_ITEM|")
+NOTE_ROUND=$(printf '%s\n' "$RULE" | grep -o '`bin/factory note --[^`]*`' | tr -d '`' | sed 's|^bin/factory ||' | fills -e "s|<the record>|$REC_ROUND|")
+under R2.AC4 run "the orchestrator writes a record on the item that another agent holds" t-orchestrator "$NOTE_ITEM"
+under R2.AC4 run "and one about no single item" t-orchestrator "$NOTE_ROUND"
+under R2.AC4 whole "the board of the item has the first" "$REC_ITEM" "$F/board/A1-feat-b.md"
+under R2.AC4 whole "the status board has the second" "$REC_ROUND" "$F/board/STATUS.md"
+under R2.AC4 without "which the board of the item does not have" "$REC_ROUND" "$F/board/A1-feat-b.md"
+SPEC_DONE=$(close_spec design | sed "s|<what the next reader needs>|$REC_SPEC|")
+under R2.AC4 run "and the same command closes it" t-spec "$SPEC_DONE"
+under R2.AC1 whole "the board of the item has the record of the spec agent" "$REC_SPEC" "$F/board/A1-feat-b.md"
 expect_grep "the board that the command wrote has its closing line, with the commit" "^DONE A1 design @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 
 # The reviewer's round file, filled in.
 ROUND_JSON=$(grep -o '`{"round": [^`]*}`' "$F/roles/reviewer.md" | head -n 1 | tr -d '`')
-# round_file <round> <on> <closes> <findings: all or none>
+# round_file <round> <on> <closes> <findings: all or none> [text of the round]
 round_file() {
   printf '%s\n' "$ROUND_JSON" | fills -e "s/<sha>/$(sha)/" -e 's/<agent>/t-spec/' |
     python3 -c 'import json, sys
 d = json.load(sys.stdin)
 d["round"], d["on"], d["closes"] = int(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 if sys.argv[4] == "none": d["findings"] = []
+if len(sys.argv) > 5: d["text"] = sys.argv[5]
 print(json.dumps(d))' "$@" > "$SCRATCH/round.json"
 }
 SUBMIT=$(named reviewer 'review submit <item>' | fills -e "s|<round.json>|$SCRATCH/round.json|")
@@ -355,14 +398,17 @@ run "the implementer's command pauses it" t-implementer "$(stopped implementer p
 expect_grep "with the commit to go on from" "^PAUSED A1 implementation @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 run "and handed out once more" t-orchestrator "$(assign t-implementer implementation)"
 echo "the change" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the change"
-run "the implementer's command closes it" t-implementer "$(named implementer 'done <item> --step implementation' |
-  fills -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
+printf '%s\n' "$REC_IMPL" > "$SCRATCH/record.done"
+under R2.AC1 run "the implementer's command closes it" t-implementer "$(named implementer 'done <item> --step implementation' |
+  fills -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record.done|")"
+under R2.AC1 whole "the board of the item has the record of the implementer" "$REC_IMPL" "$F/board/A1-feat-b.md"
 run "its review is handed out" t-orchestrator "$(assign t-reviewer review)"
 run "the reviewer's command pauses it" t-reviewer "$(stopped reviewer paused)"
 expect_grep "as a pause of the review" "^PAUSED A1 review @ lib=$(sha)$" "$F/board/A1-feat-b.md"
 run "the review is handed out again" t-orchestrator "$(assign t-reviewer review)"
-round_file 1 code "" all
-run "the reviewer submits a round with a major" t-reviewer "$SUBMIT"
+round_file 1 code "" all "$REC_REVIEW"
+under R2.AC1 run "the reviewer submits a round with a major" t-reviewer "$SUBMIT"
+under R2.AC1 whole "the board of the item has the record of the reviewer" "$REC_REVIEW" "$F/board/A1-feat-b.md"
 run "the fixes are handed out" t-orchestrator "$(assign t-implementer fixes)"
 echo "the fix" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "the fix"
 run "and closed" t-implementer "$(named implementer 'done <item> --step implementation' |
@@ -382,9 +428,17 @@ expect_no_grep "and finds the reviewed commit at the head of the worktree" '^  !
 run "the orchestrator hands out the manual test" t-orchestrator 'assign --to t-tester --step test'
 run "the tester's command pauses it" t-tester "$(named tester 'paused --step test' | sed 's/<the next step>/step 3/')"
 run "the test is handed out again" t-orchestrator 'assign --to t-tester --step test'
-run "the tester's command closes it" t-tester "$(named tester 'done --step test' | sed 's|<passed>/<failed>/<not tested>|3/0/1|')"
+under R2.AC1 run "the tester's command closes it" t-tester "$(named tester 'done --step test' | sed "s|<passed>/<failed>/<not tested>|3/0/1. $REC_TEST|")"
 as t-orchestrator show --step test
+under R2.AC1 whole "the board of the step has the record of the tester" "$REC_TEST" "$SCRATCH/cmd.out"
 expect_grep "its board has the lines of every other step" '^DONE test test$' "$SCRATCH/cmd.out"
 expect_grep "the pause too" '^PAUSED test test' "$SCRATCH/cmd.out"
+
+for criterion in R2.AC1 R2.AC2 R2.AC4; do
+  case " $BROKEN " in
+    *" $criterion "*) fail "criterion holds (engineering-principles $criterion)" "a check of it failed" ;;
+    *) pass "criterion holds (engineering-principles $criterion)" ;;
+  esac
+done
 
 finish

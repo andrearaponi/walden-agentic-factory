@@ -789,4 +789,81 @@ done
 if [ -z "$over" ]; then pass "the roles are within their limit of lines:$sizes"
 else fail "the roles are within their limit of lines" "over the limit:$over" "sizes:$sizes"; fi
 
+# A role names its principles on one line, and the list by role in the page of the borrowed
+# skills repeats the names. The line is all an agent has: an entry without a text or without
+# a trigger sends it nowhere, and a text that names a skill the factory does not ship sends it
+# to a skill that it cannot read. Every text keeps a row that says where it comes from.
+if python3 - > "$SCRATCH/principles.out" 2>&1 <<'PY'
+import glob, os, re, sys
+
+WORKING = ["orchestrator", "spec", "implementer", "reviewer", "tester"]
+SKILLS = "assets/factory/skills"
+PAGE = SKILLS + "/README.md"
+LIST = "## Principles by role"
+NAME = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`")
+NAMED_SKILL = re.compile(r"(?:\*\*([a-z][a-z0-9-]*)\*\*|`([a-z][a-z0-9-]*)`)\s+skill\b")
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+folders = sorted(name for name in os.listdir(SKILLS) if os.path.isdir(os.path.join(SKILLS, name)))
+shipped = set(name for name in folders if os.path.isfile(os.path.join(SKILLS, name, "SKILL.md")))
+bad, entries, count = [], {}, 0
+
+roles = sorted(os.path.basename(path)[:-3] for path in glob.glob("assets/factory/roles/*.md"))
+for role in sorted(set(roles) | set(WORKING)):
+    path = "assets/factory/roles/%s.md" % role
+    lines = [line for line in (read(path).split("\n") if os.path.isfile(path) else []) if line.startswith("**Principles.**")]
+    if len(lines) != (1 if role in WORKING else 0):
+        bad.append("%s: %d lines of principles" % (role, len(lines)))
+    if role not in WORKING or len(lines) != 1:
+        continue
+    found = list(NAME.finditer(lines[0]))
+    if not found:
+        bad.append("%s: no principle" % role)
+    entries[role] = []
+    for index, match in enumerate(found):
+        name = match.group(1)
+        end = found[index + 1].start() if index + 1 < len(found) else len(lines[0])
+        words = lines[0][match.end():end].strip(" ;.").split()
+        entries[role].append(name)
+        count += 1
+        if name not in shipped:
+            bad.append("%s: %s is not shipped in %s/" % (role, name, SKILLS))
+        if len(words) < 4 or words[0] != "when":
+            bad.append("%s: %s has no trigger" % (role, name))
+
+page = read(PAGE)
+origins, _, by_role = page.partition("\n" + LIST + "\n")
+listed = {}
+for line in by_role.split("\n## ")[0].split("\n"):
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    if line.startswith("|") and len(cells) == 2 and NAME.search(cells[1]):
+        listed.setdefault(cells[0], []).extend(NAME.findall(cells[1]))
+for role in sorted(set(entries) | set(listed)):
+    for name in sorted(set(entries.get(role, [])) - set(listed.get(role, []))):
+        bad.append("%s: %s is in the role, and not in the list of %s" % (role, name, PAGE))
+    for name in sorted(set(listed.get(role, [])) - set(entries.get(role, []))):
+        bad.append("%s: %s is in the list of %s, and not in the role" % (role, name, PAGE))
+
+for name in folders:
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in origins.split("\n") if line.startswith("| `%s` |" % name)]
+    if len(rows) != 1 or len(rows[0]) != 3 or not rows[0][1] or not rows[0][2]:
+        bad.append("%s: no row of %s says where it comes from and what was changed" % (name, PAGE))
+    for path in sorted(glob.glob(os.path.join(SKILLS, name, "**", "*.md"), recursive=True)):
+        for match in NAMED_SKILL.finditer(read(path)):
+            target = match.group(1) or match.group(2)
+            if target not in shipped:
+                bad.append("%s: names the skill %s, which is not shipped" % (name, target))
+
+for line in bad:
+    print(line)
+print("%d entries of principles" % count)
+sys.exit(1 if bad else 0)
+PY
+then pass "the principles of the roles are shipped, listed and attributed: $(tail -n 1 "$SCRATCH/principles.out")"
+else fail "the principles of the roles" "$(cat "$SCRATCH/principles.out")"; fi
+
 finish
