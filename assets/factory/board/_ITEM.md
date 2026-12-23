@@ -10,7 +10,7 @@ This is what the board of an item holds. Do not copy or edit it: `bin/factory it
 
 ## Reproduction
 
-Cause, evidence, confidence, and what could not be reproduced: the text with which the step `reproduction` closes. Only for reproduce-first items.
+Cause, evidence, confidence, and what could not be reproduced: the text with which the step `reproduction` closes. For reproduce-first items, and for the diagnosis of a defect that comes back.
 
 ## Spec
 

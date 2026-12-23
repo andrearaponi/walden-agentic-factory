@@ -15,4 +15,4 @@ Do not start the next fix before the premise is written down and tested.
 
 ## In the factory
 
-The one who is asked writes the sentence and the check in the text that ends the step, or in the answer to the question. The fix stays with its owner: writing the premise down does not give you the worktree or the specification.
+Here one failed correction is enough. Each defect that comes back needs the sentence and the check, or the search when a place was just missed, as PLAN.md, "When a defect comes back", says. The one who is asked writes the sentence and the check in the text that ends the step, or in the answer to the question. The fix stays with its owner: writing the premise down does not give you the worktree or the specification.

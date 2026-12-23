@@ -26,7 +26,7 @@ Each copy lost `disable-model-invocation` from its front matter. Upstream, these
 | `technical-writing` | `pstack/skills/technical-writing/SKILL.md` | Its text is unchanged, but for the slash command in its description and the path of `unslop`. The repository's template wins over its shape of a pull request. |
 | `unslop` | `pstack/skills/unslop/SKILL.md` | Nothing. |
 | `architect` | `pstack/skills/architect/SKILL.md` | The slash command in its description is gone. The sentence that sent a large or contested design to `arena` now says to write both shapes down with what each costs, and to name the observation that would decide. A section "In the factory" at the end: the spec agent writes the two shapes in the design and no product code, one of them extends the part that exists, a reviewer compares and writes a finding, and neither edits the product. |
-| `principle-attack-the-premise` | `pstack/skills/principle-attack-the-premise/SKILL.md` | A section "In the factory" at the end: the one who is asked writes the sentence and the check, and the fix stays with its owner. The body is unchanged. |
+| `principle-attack-the-premise` | `pstack/skills/principle-attack-the-premise/SKILL.md` | A section "In the factory" at the end: one failed correction is enough here, each defect that comes back needs the sentence and the check, or the search when a place was just missed, the one who is asked writes them, and the fix stays with its owner. The body is unchanged. |
 | `principle-sequence-verifiable-units` | `pstack/skills/principle-sequence-verifiable-units/SKILL.md` | A section "In the factory" at the end: the orchestrator orders what it hands out, the spec agent orders tasks, and the dependencies in the plan stay. The body is unchanged. |
 | `principle-separate-before-serializing-shared-state` | `pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md` | A section "In the factory" at the end: the orchestrator gives each agent its own worktree, file or folder, the board is written through the factory command, and the lock of an exclusive resource stays. The body is unchanged. |
 | `principle-subtract-before-you-add` | `pstack/skills/principle-subtract-before-you-add/SKILL.md` | A section "In the factory" at the end: the spec agent names what is removed, a reviewer writes a finding, no approved criterion or test goes, and a dependency that needs consent is still asked for. The body is unchanged. |
@@ -46,6 +46,6 @@ The role is the source: its line says when to read each text. This table repeats
 | --- | --- |
 | orchestrator | `principle-sequence-verifiable-units`, `principle-separate-before-serializing-shared-state` |
 | spec | `architect`, `principle-subtract-before-you-add`, `principle-make-operations-idempotent`, `principle-sequence-verifiable-units`, `principle-attack-the-premise` |
-| implementer | `principle-laziness-protocol`, `principle-fix-root-causes`, `principle-test-behavior-not-implementation` |
+| implementer | `principle-laziness-protocol`, `principle-fix-root-causes`, `principle-test-behavior-not-implementation`, `principle-attack-the-premise` |
 | reviewer | `architect`, `principle-subtract-before-you-add`, `principle-attack-the-premise`, `principle-fix-root-causes`, `principle-test-behavior-not-implementation` |
 | tester | `principle-prove-it-works`, `principle-explain-the-number` |

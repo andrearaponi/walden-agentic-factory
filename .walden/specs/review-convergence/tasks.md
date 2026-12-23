@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T04:53:53Z
-last_modified: 2026-12-23T04:53:53Z
+last_modified: 2026-12-23T05:08:49Z
 approved_fingerprint: sha256:be1bbb870ff31042a6d081b7df7f3241976c647becbf8df3bb1dbbc161d58157
 source_design_approved_at: 2026-12-23T04:08:39Z
 source_design_fingerprint: sha256:afea927d2eee06a5e437ab0d354cf832c3f881063a4759902a7105bd6313415e
@@ -40,7 +40,7 @@ The approved design holds the wording: the part of the plan, the two points of t
 - it follows a chain in a team with one reviewer and one implementer, on code and on a specification, up to the question to the assistant;
 - it tries the mutations that each task names.
 
-- [ ] 1. Let a reviewer name a defect that comes back, and show it in `status`
+- [x] 1. Let a reviewer name a defect that comes back, and show it in `status`
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R3.AC1`, `NFR1`, `NFR2`, `NFR3`, `C1`, `C2`, `C3`, `C4`, `C5`
   - Design: The part of the plan, The roles (reviewer), The code, Failure Modes And Tradeoffs
   - Add "When a defect comes back" to `assets/factory/PLAN.md`, before "Dependent items", whole. In the reviewer role change "Handing in a round": the sentence on `closes`, and the paragraph that follows it. Win its two lines as the design says.
@@ -65,7 +65,7 @@ The approved design holds the wording: the part of the plan, the two points of t
       expect_output: "criterion holds (review-convergence R2.AC3)"
       covers: ["R1.AC3", "R2.AC1", "R2.AC3"]
 
-- [ ] 2. Have somebody else say why before the next correction
+- [x] 2. Have somebody else say why before the next correction
   - Requirements: `R1.AC2`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `NFR1`, `NFR2`, `C2`, `C3`, `C4`
   - Design: The part of the plan, The roles, The hand-offs, The other texts
   - Orchestrator role: the two points in place of "Third round", and the sentence in "Reproduction". Reviewer role: the sentence on leaving a finding, with its exception, and the one on a diagnosis in "Reproductions and measurements". Spec and implementer role: the text on a finding that is a repeat. Implementer role: the heading and the sentence of "Reproduction", with point 2.
@@ -99,7 +99,7 @@ The approved design holds the wording: the part of the plan, the two points of t
       expect_output: "criterion holds (review-convergence R4.AC2)"
       covers: ["R3.AC3", "R3.AC5", "R4.AC2"]
 
-- [ ] 3. Leave no text with the old rule, and keep the forms and the roles together
+- [x] 3. Leave no text with the old rule, and keep the forms and the roles together
   - Requirements: `R5.AC1`, `R5.AC2`, `R5.AC3`, `NFR2`, `C1`, `C3`, `C5`
   - Design: The other texts, Options Considered (What holds the forms and the roles together)
   - Change `references/lessons.md`: the end of the history in section 3, the row of section 12, and the sentence of its introduction that names the rows not from pstack.
