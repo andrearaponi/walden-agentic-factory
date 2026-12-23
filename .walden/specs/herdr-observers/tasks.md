@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T03:33:57Z
+last_modified: 2026-12-23T03:36:18Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -211,7 +211,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversPrivacy ("
       covers: ["R1.AC18", "NFR1"]
 
-- [ ] 15. Run a round without a window and with observers
+- [x] 15. Run a round without a window and with observers
   - Requirements: `R2.AC4`, `R3.AC3`, `R3.AC4`, `R4.AC1`, `R4.AC2`, `NFR2`, `C1`
   - Design: Architecture, Verification Plan (`V9`, Cost)
   - Notes: Compiled program. Without `herdr-app` on the path: the harness puts a stub of it in three folders of the path, and the program of the machine can be behind them. So this case runs with a path made of one folder of the test and the system folders. That folder holds the other stand-ins of the harness and links to the tools that the fakes need. The case first asserts that `herdr-app` is not found on that path, and stops if it is. Then start, prompt, hold, resume, a request for an observer, removal and close succeed. With a logging stand-in for `herdr-app` first on the path, the same round leaves its log empty, and Core has no terminal besides the registered workers. A direct call of the stand-in at the end proves that its log works. Observers as unregistered terminals, live, finished and removed: `agents list`, `status`, a prompt and `close` give the same results as in the round without them, apart from times. The page shows the same workers and states with several observers and with none. The dashboard runs as a process beside `serve`, the workers and the observers. After it ends, by a signal and by its own stop, compare the register, the live terminals, and the process and heartbeat of `serve`: the same as before. The clock guard of the repository closes the plan, because it reads every test of the tasks before it.

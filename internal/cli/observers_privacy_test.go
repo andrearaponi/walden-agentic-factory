@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,44 +56,6 @@ func (p *privacyRound) waitSaw(w *ownWait, want string) {
 	p.t.Helper()
 	w.ends(want)
 	p.waited = append(p.waited, w.out.String())
-}
-
-// page reads the page of a view that serves this round, and ends the view.
-func (p *privacyRound) page(env []string) string {
-	t := p.t
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // clock-bound
-	defer cancel()
-	cmd := exec.CommandContext(ctx, builtProgram(t), "view", "--port", "0", "--factory", p.dir)
-	cmd.Dir, cmd.Env = p.dir, env
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cancel()
-		_ = cmd.Wait()
-	}()
-	line := make([]byte, 512)
-	n, err := out.Read(line)
-	fields := strings.Fields(string(line[:n]))
-	if err != nil || len(fields) < 2 || !strings.HasPrefix(fields[1], "http://127.0.0.1:") {
-		t.Fatalf("view: %v %q", err, line[:n])
-	}
-	client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{}} // clock-bound
-	reply, err := client.Get(fields[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reply.Body.Close()
-	body, err := io.ReadAll(reply.Body)
-	if err != nil || reply.StatusCode != 200 {
-		t.Fatal(reply.StatusCode, err)
-	}
-	return string(body)
 }
 
 // record changes what Core keeps about a terminal and publishes it.
