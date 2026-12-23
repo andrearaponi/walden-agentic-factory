@@ -51,7 +51,11 @@ func checkCoreAgents(ctx context.Context, f *round.Folder, opts Options, lockErr
 	for _, name := range s.recorded {
 		switch view.Member(name).Presence {
 		case herdr.Absent, herdr.Finished:
-			// A foreign owner of the name is not this launch.
+			// A foreign owner of the name is not this launch. An ended record
+			// that keep holds is still in Core, so it stays unresolved.
+			if view.Condition(name).Keep {
+				s.unresolved = append(s.unresolved, name)
+			}
 		case herdr.Live:
 			s.running = append(s.running, name)
 		default:

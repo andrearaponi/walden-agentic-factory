@@ -237,7 +237,7 @@ func (b *batch) awaitReady(ctx context.Context, name string, stream *herdr.Strea
 			case herdr.Finished, herdr.Absent:
 				return errors.New("program exited before readiness")
 			default:
-				return herdr.ErrUnverified
+				return view.Refusal(name, false)
 			}
 			switch m.Status {
 			case "error", "blocked":

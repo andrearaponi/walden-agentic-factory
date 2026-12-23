@@ -338,3 +338,25 @@ func TestCoreCloseWorktreeFence(t *testing.T) {
 		lk.Close()
 	})
 }
+
+func TestObserversEndedKeptClose(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		c := listedRound(t)
+		term := c.register(round.Ready)
+		term.State, term.Status, term.Keep, term.FinishedMS = "finished", "", keep, 52
+		c.core.Set(term)
+		removed, why := 0, "wf-impl"
+		if !keep {
+			// The control: the same ended record without keep protects nothing.
+			removed, why = 1, "removed, with its branch feature"
+		}
+		c.close(removed, why)
+		c.checked(2)
+		if keep && !strings.Contains(c.out.String(), "nothing was removed") {
+			t.Fatalf("guard did not explain preservation: %s", c.out.String())
+		}
+		if branches := runGit(t, c.checkout, "branch", "--list", "feature"); (branches == "") == keep {
+			t.Fatalf("keep=%v: branch %q", keep, branches)
+		}
+	}
+}

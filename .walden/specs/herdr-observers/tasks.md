@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:03:01Z
+last_modified: 2026-12-23T02:09:53Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -41,7 +41,7 @@ A step without `covers` is a regression check that already passes. In each task 
 
 ## Tasks
 
-- [ ] 1. Name the state of a registered worker and its cause
+- [x] 1. Name the state of a registered worker and its cause
   - Requirements: `R1.AC3`, `R1.AC5`, `R1.AC13`, `R1.AC15`, `R1.AC19`, `NFR1`, `C2`, `C3`
   - Design: Architecture (Condition of a registered worker, Refusals), Verification Plan (`V1`)
   - Notes: First pin the present words for an unverified worker: the refusal, the two callers and the reason of a start. Then add `Condition` and `Conflict` to `Projection`, `OwnershipError`, and the texts in `internal/herdr/explain.go`. `binding` accepts keep only on a finished record of a registered launch, in `Project` and `Target.Inspect`. `Bind` stays strict. A start and `close` decide by the presence, which becomes `Finished` for such a record. So in this task `checkNames` in `internal/agents` and `checkCoreAgents` in `internal/closing` read the keep flag of `Condition` and go on refusing it, with the words of today: `agents add` and `agents up` send no start request, and `close --remove-merged` keeps the worktree and its branch. The control is the same record without keep, which both accept. Task 6 adds the cause and the next step. Drive the table by hand: every row with keep on and off, live and finished, ready and not ready, and the first matching row when two could match: the same PID with another creation time, a finished record of another process, `spawn_pending` with changed labels. For each, `Read`, `Send`, `Kill` and `Remove`, `errors.Is` with `ErrUnverified`, and the requests that Core received. `Conflict` is empty while the worker's own terminal is live, for a reserved launch and for an own record that cannot be read. It names a foreign live terminal beside a finished own record and for a team row without a launch. Every cause contains the worker's own address, because `status` and the page have no other field for it. The next step is a separate part that a consumer can leave out. No text of a lost, replaced or unverified worker mentions a release, and every release says that an agent does not release a worker. A resumed agent reads the same instruction with and without `FACTORY_LAUNCH_ID`. An ordinary terminal at an address that is not registered keeps today's words.
