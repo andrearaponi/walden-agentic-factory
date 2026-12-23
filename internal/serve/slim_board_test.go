@@ -13,6 +13,8 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
@@ -32,7 +34,20 @@ func (s *coreService) startBoard() {
 	s.t.Helper()
 	cfg := serve.Config{Stall: stallAge, QuestionAge: questionAge, MergeAge: mergeAge, Interval: time.Second, SampleInterval: time.Second} // clock-bound
 	s.log.writeLog(s.folder.Dir)
-	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, serve.Deps{Herdr: s.client}, true)
+	// The harness counts every short wait as the board loop's timer. The real
+	// telemetry loop takes the controlled clock directly, so that its own waits,
+	// down to zero, never stand in for that timer.
+	telemetryLoop := func(ctx context.Context, dir string, opts lifecycle.LoopOptions) error {
+		opts.After = s.clock.After
+		opts.SampleOpts.After = s.clock.After
+		return lifecycle.RunLoop(ctx, dir, opts)
+	}
+	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, serve.Deps{Herdr: s.client, RunTelemetry: telemetryLoop}, true)
+	// serve waits for the daemon PID only when it starts the loop itself.
+	if telemetry.DisabledReason(telemetry.ReadSettings(s.folder.Dir, telemetry.Options{})) == "" {
+		state := filepath.Join(s.folder.Dir, "state", "telemetry")
+		s.h.waitUntil(func() bool { return telemetry.ReadPID(state) == os.Getpid() }, "telemetry loop")
+	}
 	if len(s.reg.Members) > 0 {
 		s.h.heartbeat = s.reg.RoundID
 		s.h.waitLoops(2)
