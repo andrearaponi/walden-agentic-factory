@@ -93,7 +93,7 @@ This decides one point that the requirements leave to the design. `NFR1` says th
 3. **The choice is supported.** This covers `R3.AC1`, `R3.AC2` and `R3.AC6`.
 4. **The choice agrees with the round.** A choice other than the active one is refused while the service runs or a registered worker is not confirmed absent. A running service without a stored choice is refused as `R4.AC7` says. This first look takes no lock. It lets a start refuse before it does anything, and the last step looks again under the start lock.
 
-`internal/agents` gets the gate through `Options`, and the two commands, its only callers in the product, set it. The internal start function keeps working in a closed round without it, as the approved proof of `factory-herdr-core#R6.AC5` needs.
+`internal/agents` gets the gate through `Options`. In the product only `agents up` and `agents add` call it, and one function of `internal/cli` builds the `Options` of both, with the gate. The internal start function keeps working in a closed round without it, as the approved proof of `factory-herdr-core#R6.AC5` needs.
 
 A registered worker is confirmed absent only when its presence is `Absent` or `Finished`. `up` and `add` take it from the view that they already have. `serve` reads Core only when it must know: a choice other than the stored one, or no stored choice with telemetry on, and in both cases only when the round has registrations. A `serve` with the active choice, or with telemetry off in a round without a stored choice, makes no new call to Core.
 
@@ -113,9 +113,9 @@ The *Active choice* is the choice of the last *permitted* start. So the store co
 - With telemetry off on both sides and no stored choice, `serve --detach` finds the service that runs, stores its choice and prints `serve: already running`, as `R4.AC7` asks.
 - The look at `state/telemetry/daemon.lock` takes that lock for a moment, so two starts that look together can each take the other for a daemon. The look is repeated a few times before it counts, as the foreground service already does today.
 - The step creates `state/` when it is not there, as the first registration does now.
-- `internal/agents` makes this step itself. When no gate was given, as in tests that call `agents.Up` directly, it makes no check and stores its choice only in a round that has none. So it never replaces a choice, and an unreadable one still stops it. A stored choice is not a yes: without a supported choice nothing is sent under it.
+- `internal/agents` makes this step itself, on every path that launches a worker, so no worker is ever registered under a choice other than the stored one. This does not depend on the gate. A start without a gate, as in tests that call `agents.Up` directly, stores its choice when the round has none, goes on when the stored one is its own, and refuses when it is another one or cannot be read. What it lacks are the other checks. A stored choice is not a yes: without a supported choice nothing is sent under it.
 
-The store can still be followed by a failure that is not a refusal: the registration cannot be written, Core rejects the first launch, or the service process ends at once. A telemetry daemon started by hand, or a `close`, can also come between the store of `serve --detach` and the locks of its child. The choice stays then, because a permitted start stored it. With nothing live, the next start can replace it.
+**When the start makes no process after the store,** it puts back what the store replaced: the earlier file, or no folder. This is so when the registration cannot be written, when Core rejects the first launch, and when the child of `serve --detach` ends before it is ready, as when a telemetry daemon or a `close` came in between. A `serve` in the foreground does the same when its telemetry loop finds such a daemon. The start drops its lock and tries the exclusive one, without waiting. It puts the earlier state back only when it gets that lock, the stored choice is still its own, its launch is not registered and no service runs. In every other case somebody may rely on the choice, and it stays. A launch whose reply from Core was lost is still registered, so its choice stays.
 
 ### Two starts at once
 
@@ -210,8 +210,8 @@ A live start does not print these lines: `R2.AC4` asks for them in the preview o
 | The file of the active choice is lost, cut short or damaged | Nothing is sent, and a start refuses with the way out. The round's own work goes on |
 | The whole folder of the choice is removed | The round counts as never started. Its yes and its lines decide. This is the limit of the detection |
 | The process dies while it stores a choice | The old state or the new one stays. A temporary folder or file can stay in `state/`. No reader opens it |
-| `up` stores its choice, and then Core rejects the first launch or the registration cannot be written | The choice stays active, because the start was permitted. With nothing live, the next start can replace it |
-| A telemetry daemon started by hand, or a `close`, comes between the store of `serve --detach` and the locks of its child | The child refuses and no service stays. The choice stays, as above |
+| Core rejects the first launch, or the child of `serve --detach` refuses, after the store | The start puts the earlier choice back (The last step) |
+| The process dies between the store and the first launch, or the earlier choice cannot be put back | The new choice stays. A permitted start stored it, and with nothing live the next start can replace it |
 | A team takes minutes to start, and another start with another choice comes | It refuses at once when it sees a registered worker, else after 15 seconds. The same choice goes on without waiting |
 | Core does not answer when `serve` must know about workers | They count as not confirmed absent. Another choice is refused. Without a stored choice the start goes on with the warning of `R4.AC5` |
 | A record changes during an export | That pass finishes with the settings that were checked. The next pass asks again |
@@ -240,9 +240,13 @@ On a private prototype, with one built binary, one round and loopback collectors
 
 - **Two starts at once.** With the last step and the lock as written here: 320 pairs of `serve --detach` started together, half with different choices and half with the same one, and 64 pairs held together between the reading and the exclusive lock. No pair ended wrong. A copy that keeps the shared lock while it asks for the exclusive one failed in 4 of the 320 and in 35 of the 64. So the held pairs show the defect, and the free ones can miss it.
 - **A refused start.** With a telemetry daemon started by hand, `serve --detach` and `serve` exited 1 and left the stored choice as it was: from `metadata` to `full`, from `full` to `metadata`, and with none stored. The same held for a choice that could not be saved.
-- **The two tests that need more than one line** (Existing proofs) passed with the set-up described there. So did the other tests of `internal/cli`, `internal/agents`, `internal/serve`, `internal/closing`, `internal/setup`, `internal/status`, `internal/round` and `internal/telemetry`, with the last step in place and no edit beyond the tables of `C4`. They ran with a launch ID in the environment, on macOS.
+- **`up` and `serve --detach` as two commands,** with different choices, on a fake Core. Each was held first between the reading and the exclusive lock, then after the store, in both orders. One went on, with its choice stored. The other exited 1 with no launch and no service. While `up` was held at its first launch, another choice was refused and the same one started the service.
+- **A refused `up` and `add`,** with none, `metadata` and `full` stored before and another choice in the shell: a name taken on Core, and a launch that Core rejects. Each exited 1 and left the stored choice as it was. The control without the obstacle stored the new one.
+- **A telemetry daemon between the store and the child** of `serve --detach`: exit 1, and the earlier choice was back. A copy that does not put it back failed here and at the rejected launches.
+- **One collector.** After a first `agents add`, a line for another collector stopped the service start. With the first line repeated after it, the service sent to the first collector, and the other one received nothing.
+- **Existing tests.** The two that need more than one line (Existing proofs) passed with the set-up described there. So did the other tests of `internal/cli`, `internal/agents`, `internal/serve`, `internal/closing`, `internal/setup`, `internal/status`, `internal/round` and `internal/telemetry`, with the last step in place and no edit beyond the tables of `C4`. They ran with a launch ID in the environment, on macOS.
 
-Not tried yet: `up` against `serve --detach` as two commands, the gate with live workers on a real Core, the preview, the lock on Linux, and the final form of the warnings. The proofs below cover them.
+Not tried yet: a `close` between the store and the child, the gate with live workers on a real Core, the preview, the lock on Linux, and the final form of the warnings. The proofs below cover them.
 
 ### How the proofs run
 
@@ -251,6 +255,7 @@ Not tried yet: `up` against `serve --detach` as two commands, the gate with live
 - **A worker's environment.** The compiled binary runs twice for each case: with the variables of the server, and with every `OTEL_*` name removed.
 - **Orders.** The gate gets one hook for tests, called at four points: after it checks the closed round, between the reading of the stored choice and the exclusive lock, after it stores, and after the service lock. A test stops one command there and runs the other. Nothing sleeps to get an order. At the second point two starts are held together and released together, once with different choices and once with the same one. A copy of the source that keeps its shared lock there must fail this proof.
 - **Passes of a loop.** A pass with no new record makes no request, so requests at the collector do not count the passes. The check of a paused service or daemon keeps new records coming, with a short `--sample-interval`. It waits for the line that names the cause, then for the spool to grow over several export intervals, and expects no request in that time. After the undo it expects the requests again.
+- **The gate on the real paths.** The compiled `agents up`, `agents add`, `serve --detach` and `serve` each run once with a choice that the plan does not allow, and are refused. The source test of `R3.AC13` also holds the four start functions, `agents.Up`, `agents.Add`, `serve.StartDetached` and `serve.Run`, with the file and the number of their callers. A new caller fails it until somebody has looked at its gate. There is no other machinery.
 - **Values of 0.10.0.** No test runs that version, except the manual check of `R4.AC7`. What it printed or wrote was recorded once from its binary and stands in the tests as data, with the way it was recorded.
 - **A launch ID in the shell that runs the tests.** It changes the settings that a command reads. Each new test sets or removes it itself.
 - **A collector off the machine.** Only in process, with a transport that cannot connect and counts each attempt, and a stub in place of the service process. The built binary never gets such an address.
@@ -279,7 +284,7 @@ The 157 Go tests and the shell check in the tables of `C4` get their synthetic y
 
 Two of the 157 meet the gate after they have started a worker, and need this:
 
-- `TestCoreCloseOnlyStopsWatcher`, enabled: `agents add` runs before the test writes its endpoint, so the active choice would be off when the service starts. The set-up adds the yes and its endpoint line, for a loopback collector of its own, before `agents add`. It adds the same endpoint line again after the line that the test writes, because the last line counts. No line of the test is moved or removed.
+- `TestCoreCloseOnlyStopsWatcher`, enabled: `agents add` runs before the test writes its endpoint, so the active choice would be off when the service starts. The set-up adds the yes and its endpoint line, for a loopback collector of its own, before `agents add`. It adds the same endpoint line again after the line that the test writes, because the last line counts. No line of the test is moved or removed, and the disabled case gets nothing. The yes, the stored choice and the service then name one collector, that of the set-up. The collector that the test itself makes gets no request, and no assertion of the test looks at it. A new test proves this on the compiled commands: the first start, the stored choice and the requests of the service name one collector, and a second one, named by an earlier line, receives nothing.
 - `TestCoreUpServeHandoff`, enabled: it calls `agents.Up` without a gate, and then starts the service. The yes alone is enough, because the start itself stores its choice at the last step.
 
 Neither needs another kind of edit. If one did, the operator would have to allow it first.
@@ -320,9 +325,9 @@ Mode: review of the drafted design. Footprint: `internal/round` (`round.go`, `te
 | `R3.AC11` | Each edit and its undo under a daemon | Requests for each pass, `daemon.log`, spool | Stated | example | checkpoint | G3, G6 |
 | `R3.AC12` | `init` over each source of a yes | Bytes of the plan, standard error, requests | Recorded values of 0.10.0 for the other lines | differential | checkpoint | none |
 | `R3.AC13` | The source, and copies with a caller added | Places found by the test | A list written in the test | property | inner loop | G7 |
-| `R4.AC1` | `up` and `add` with another choice, both directions | Exit, text, files, launches | Stated | example | inner loop | none |
-| `R4.AC2` | `serve` with another choice, stopped and running; a start refused for a telemetry daemon, wider and narrower, detached and in the foreground | Exit, processes, requests, bytes of the stored choice | Stated | example | checkpoint | none |
-| `R4.AC3` | A stop, then another choice; two starts that overlap, also held together before the exclusive lock, with different choices and with the same one | Active choice, launches, processes | Stated | example | checkpoint | G2 |
+| `R4.AC1` | `up` and `add` with another choice, both directions; refused for a name taken, a label in use and a launch that Core rejects, with none, a narrower and a wider choice stored | Exit, text, files, launches, bytes of the stored choice | Stated | example | inner loop | none |
+| `R4.AC2` | `serve` with another choice, stopped and running; a start refused for a telemetry daemon that runs, or that starts between the store and the child, wider and narrower, detached and in the foreground | Exit, processes, requests, bytes of the stored choice | Stated | example | checkpoint | none |
+| `R4.AC3` | A stop, then another choice; `up` against `serve --detach` in both orders, held before the exclusive lock, after the store and at the first launch, with different choices and with the same one | Bytes of the stored choice, launches, processes, requests at each collector | Stated | example | checkpoint | G2 |
 | `R4.AC4` | A damaged file, no permission, a failed write | Exit, file named, no process | Stated | example | inner loop | G6 |
 | `R4.AC5` | Registrations of 0.10.0 | Exit, one warning, stored choice | A recorded file of 0.10.0 | example | checkpoint | none |
 | `R4.AC6` | The sets above, `close` and then the command | Two exits, warning, requests, spool | Text written in the check, and the second run | differential | checkpoint | G8 |
@@ -352,6 +357,6 @@ Gaps, each with its smallest change:
 | `R3` | The rule, `SendSettings`, the pause of the loops, `init` and the source test. Tests of the rule, and the binary against loopback collectors. |
 | `R4` | The last step, two starts at once, the stored choice and Close. The states around the close and their negative control. |
 | `R5` | Documents and templates. Tests of the text, and a round that follows the templates. |
-| `NFR1` | One rule for every way to send, a stored choice whose loss is seen, and records that can only take away. The source test and the cases with a lost or damaged record. |
-| `NFR2` | One text for each refusal, with the way to go on. A refusal comes before the choice is stored, before a worker is registered and before a process is created (The last step). Tests compare the files before and after, the stored choice included. |
+| `NFR1` | One rule for every way to send, a stored choice whose loss is seen, and records that can only take away. The source test and the cases with a lost or damaged record. No worker is registered under a choice other than the stored one, with or without a gate. |
+| `NFR2` | One text for each refusal, with the way to go on. A refusal comes before the choice is stored, before a worker is registered and before a process is created (The last step). A start that makes no process after the store puts the earlier choice back. Tests compare the files before and after, the stored choice included. |
 | `NFR3` | How the proofs run: fake Core, loopback, two environments, a transport that cannot connect, controlled orders and a bound on disk. |
