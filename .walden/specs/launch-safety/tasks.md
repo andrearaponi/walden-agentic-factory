@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-23T16:33:36Z
+last_modified: 2026-12-23T16:39:05Z
 approved_fingerprint: 
 source_design_approved_at: 
 source_design_fingerprint: 
@@ -47,7 +47,7 @@ The approved design holds the rule, the last step, the order between a start and
 **Time and storage.** The implementer measures each proof when its task is done, and writes the time and the largest size of its private folder in the text that closes the task.
 
 - *Time.* A proof should end in about a minute. The limit is what `go test` allows a package on a slow machine: a run at six times the measured length must stay under eight minutes, so 80 seconds here. A test over it is split, by pair of choices or by first and second closes, and never by leaving cases out. The order check, the states around the close and the compiled orders are in three packages of their own for this reason. The design expects one to two minutes for the 1,404 pairs, so that split may be needed.
-- *A copy of the source.* Measured on the tree of today, with a warm cache: a changed file of `internal/round` gives a test binary of `internal/closing` in about 1 second, and the command in the same time. The test binary has 14 MB, not the 7 MB that the design estimated, and the command 15 MB. The build cache can grow by up to 10 MB for each copy.
+- *A copy of the source.* Measured on the tree of today, with a warm cache: a changed file of `internal/round` gives a test binary of `internal/closing` in about 1 second, and the command in the same time. The test binary has 14 MB, not the 7 MB that the design estimated, and the command 15 MB. For planning, these measured sizes take the place of that estimate. The build cache can grow by up to 10 MB for each copy.
 - *The eight copies of the order check.* Kept together they would take 113 MB. They are built one at a time and removed at once, so they need 14 MB beside the 14 MB of the test itself, up to 80 MB more in the build cache, and the small folder of each order, which goes with its order. Run time of each copy: until its first difference. That is not measured yet.
 - *Everything else.* A task has at most one lane for each processor and eight in all, and one round for each lane, with the command linked in. The largest is task 7: the command, the program with the hook, one copy at a time and up to eight rounds, about 60 MB with the test binary, and the rounds with their logs. No task should pass 200 MB without the build cache. One that does stops and is looked at first.
 
