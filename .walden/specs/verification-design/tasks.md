@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T01:03:03Z
-last_modified: 2026-12-23T01:03:03Z
+last_modified: 2026-12-23T01:14:10Z
 approved_fingerprint: sha256:45e3c9f40ecf68925f5576962ea2b2801df5e160d51b6be20dac43e598528d51
 source_design_approved_at: 2026-12-22T23:53:31Z
 source_design_fingerprint: sha256:0403f0f651f3b16dc01faf8c5539611852cd6a831b5392126f7408e7995fc79d
@@ -44,7 +44,7 @@ The approved design holds the wording: the whole procedure, the sentences of the
 - it follows the case of point 1 for a correction of a specification, for an implementation and for a maintenance item, once with a proof and once with a harness, and says where the answer stands each time;
 - it tries the mutations that each task names.
 
-- [ ] 1. Lead the spec writer of a new round to one text on how an item is proven
+- [x] 1. Lead the spec writer of a new round to one text on how an item is proven
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R5.AC4`, `R6.AC1`, `NFR1`, `NFR3`, `C2`, `C3`, `C4`, `C6`, `C7`, `C8`
   - Design: The text, The roles (Spec), The other documents
   - Add `assets/factory/skills/verification-design/SKILL.md`, word for word. Change the spec role in "Design", in "Tasks", at the end of the step that runs every proof once, and in the paragraph on a phase that is sent back, with point 1. Take the question "what the proofs cost" out of its last step.
@@ -64,7 +64,7 @@ The approved design holds the wording: the whole procedure, the sentences of the
       expect_output: "--- PASS: TestVerificationR6AC1Text ("
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R2.AC2", "R2.AC3", "R3.AC1", "R3.AC2", "R3.AC3", "R3.AC4", "R4.AC2", "R4.AC3", "R5.AC4"]
 
-- [ ] 2. Have the reviewer challenge the verification, and the implementer stop before a new harness
+- [x] 2. Have the reviewer challenge the verification, and the implementer stop before a new harness
   - Requirements: `R2.AC1`, `R3.AC5`, `R4.AC1`, `R5.AC1`, `R5.AC2`, `R5.AC3`, `R5.AC5`, `R6.AC1`, `R4.AC11` (of `intent-and-reuse`, point 3), `NFR1`, `NFR3`, `C2`, `C3`, `C4`, `C7`
   - Design: The roles (Reviewer, Implementer), The other documents
   - Continue the bullet "the proofs" of the reviewer role on the same line. Change the implementer role in steps 2, 4 and 7 and in "Maintenance items", with point 1. Add the point on a harness gap at the end of "In the factory" in `assets/factory/skills/maintain-verification-skill/SKILL.md`, and its sentence in the row of `assets/factory/skills/README.md`. The borrowed steps keep their words.
@@ -80,7 +80,7 @@ The approved design holds the wording: the whole procedure, the sentences of the
       expect_output: "--- PASS: TestVerificationR6AC1Roles ("
       covers: ["R2.AC1", "R3.AC5", "R4.AC1", "R5.AC1", "R5.AC2", "R5.AC3", "R5.AC5", "R6.AC1"]
 
-- [ ] 3. Lead from the list of risks to what a harness is, and say how a round will judge the rules
+- [x] 3. Lead from the list of risks to what a harness is, and say how a round will judge the rules
   - Requirements: `R6.AC3`, `R6.AC4`, `NFR3`, `C4`, `C8`
   - Design: The paragraph of the plan, The other documents
   - Add the paragraph to "Risks" in `assets/factory/PLAN.md`, right below the ninth entry and an empty line. The nine entries keep their words, and the orchestrator role does not change. Add the row and the sentence to section 12 of `references/lessons.md`.
@@ -92,7 +92,7 @@ The approved design holds the wording: the whole procedure, the sentences of the
       expect_output: "--- PASS: TestVerificationR6AC4 ("
       covers: ["R6.AC3", "R6.AC4"]
 
-- [ ] 4. Fail the document check when a role or the list of risks loses the way
+- [x] 4. Fail the document check when a role or the list of risks loses the way
   - Requirements: `R6.AC2`, `NFR2`, `C1`, `C3`, `C5`
   - Design: The check of the documents
   - Add the block at the end of `tests/lint.sh`, with the three problems and the lines of the design's table. Its check is named "the way to how an item is proven" when it fails, and "the roles and the list of risks lead to how an item is proven" when it passes.

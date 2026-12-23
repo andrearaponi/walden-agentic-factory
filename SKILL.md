@@ -182,7 +182,7 @@ Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment 
 
 ## Borrowed skills
 
-`assets/factory/skills/` holds procedures and principles taken from someone else's practice and adapted. `scripts/factory init` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed. A principle is a short text for one kind of decision, and each working role names its own: [Principles by role](assets/factory/skills/README.md#principles-by-role) lists them.
+`assets/factory/skills/` holds procedures and principles taken from someone else's practice and adapted. One procedure, `verification-design`, was written here and is no copy. `scripts/factory init` copies them into the factory's `skills/`, and a role sends an agent to one by its path. [assets/factory/skills/README.md](assets/factory/skills/README.md) says where each comes from and what was changed. A principle is a short text for one kind of decision, and each working role names its own: [Principles by role](assets/factory/skills/README.md#principles-by-role) lists them.
 
 | Skill | Used by | For |
 | --- | --- | --- |
@@ -191,6 +191,7 @@ Telemetry is off until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the environment 
 | `maintain-verification-skill` | implementer; reviewer, when free | the audit that keeps a repository's verify skill true as the application changes |
 | `correct` | you, at the retrospective | the level of each action: a script or a check before a sentence, for the factory and for each repository |
 | `benchmark-checklist` | spec and reviewer, only for a criterion that states a measured number | seven questions that a number answers before anyone acts on it |
+| `verification-design` | spec; reviewer, at round 0; implementer, when a proof needs something new or goes away | how an item is proven: thin outcomes, standard clients and tools that exist, what a harness is and when a new one is worth building, and the coverage that stays |
 | `technical-writing`, `unslop` | you, for the descriptions of pull requests and for long reports | text that is understood at the first reading, without the marks of generated prose |
 
 ## References
