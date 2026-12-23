@@ -49,7 +49,7 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 
 func init() {
 	register(agentsUpCommand, agentsAddCommand, agentsRemoveCommand, agentsListCommand, agentsKindsCommand,
-		agentsSendCommand, agentsReadCommand, agentsSkillCommand)
+		agentsSendCommand, agentsReadCommand, agentsSkillCommand, agentsCommandsCommand)
 }
 
 var agentsUpCommand = Command{
@@ -125,6 +125,32 @@ var agentsListCommand = Command{
 	Run: func(c *Context) error {
 		if err := agents.List(context.Background(), agentsOptions(c)); err != nil {
 			return Refuse("agents: %v", err)
+		}
+		return nil
+	},
+}
+
+var agentsCommandsCommand = Command{
+	Path:    []string{"agents", "commands"},
+	Usage:   "agents commands <name> [--old <address>] [--factory <folder>]",
+	Help:    "Write to a private file the commands that a person runs for a worker's terminal.",
+	Roles:   []string{assistant, "orchestrator"},
+	Example: `factory agents commands implementer`,
+	Order:   425,
+	Flags: func(fs *flag.FlagSet) {
+		fs.String("old", "", "address of a retired launch of this name")
+	},
+	Args: [2]int{1, 1},
+	Run: func(c *Context) error {
+		if err := c.caller("agents commands"); err != nil {
+			return err
+		}
+		old := flagStringVal(c.Flags, "old")
+		if flagWasSet(c.Flags, "old") && old == "" {
+			return Wrong("--old needs the address of a retired launch")
+		}
+		if err := agents.Commands(context.Background(), agentsOptions(c), c.Args[0], old); err != nil {
+			return Refuse("agents commands: %v", err)
 		}
 		return nil
 	},

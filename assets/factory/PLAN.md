@@ -86,7 +86,7 @@ For each repository, write what an agent cannot guess:
 | `{{PREFIX}}tester` | tester | <CLI, strong model> | joins at integration |
 | `{{PREFIX}}usage` | monitor | <Claude Code, a small model> | never gets work: the assistant reads `/usage` there. <Delete this row when no agent runs on a Claude Code subscription.> |
 
-Each agent runs in a persistent terminal on the selected Herdr Core. Check `bin/factory agents list` for its name, address and state. Only `idle` and `done` mean free. Core status comes from OSC 7501. It never closes a step. Use `bin/factory agents read <name>` to inspect a worker without typing. A person can use `hc attach --observe <address>` after checking the address on the same Core.
+Each agent runs in a persistent terminal on the selected Herdr Core. Check `bin/factory agents list` for its name, address and state. Only `idle` and `done` mean free. Core status comes from OSC 7501. It never closes a step. Use `bin/factory agents read <name>` to inspect a worker without typing. A person can watch with the full `hc attach --observe` command that the factory prepares: the assistant or the orchestrator runs `bin/factory agents commands <name>` and passes on the path it prints, not the content.
 
 Each agent runs in the CLI that the table names, and one team can run on several. Agents change CLI or model only between items.
 

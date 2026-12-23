@@ -207,7 +207,8 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}()
 
 	live := &teamWatch{ctx: runCtx, dir: cfg.Factory, client: herdr.Default(deps.Herdr), now: nowFn, after: afterFn, stderr: stderr,
-		state: watch, suspended: make(map[string]bool), warned: make(map[string]bool)}
+		state: watch, save: func() { persistWatchState(watch, stateDir, stderr) },
+		suspended: make(map[string]bool), warned: make(map[string]bool)}
 	defer live.close()
 
 	var telDone chan error

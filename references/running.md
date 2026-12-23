@@ -13,6 +13,7 @@ Contents:
 10. Stopping and resuming
 11. Telemetry
 12. Local reports
+13. Workers in a window, and the way back to work
 
 ## 1. Your part
 
@@ -20,9 +21,9 @@ After `bin/factory agents up`, check `bin/factory agents list` and run `bin/fact
 
 The state of the round is a log of events, `board/events.jsonl`. Only `bin/factory` writes it, and `board/STATUS.md`, the item boards and the signals of `RETRO.md` are views that each command writes again: never edit them. `bin/factory help assistant` lists your commands, and `bin/factory show <item>` prints a board. Use a plain shell or a verified ordinary Core terminal as the assistant. A registered worker must match the current launch and an enabled team row. An incomplete or foreign worker identity grants no assistant rights. A refused command changes nothing, and says what is wrong.
 
-Use the round's binary for messages and inspection. It checks the selected Core and the current registration in `state/terminals.json`. A name or an address alone is not proof of ownership. Run `bin/factory agents list` before acting. For `?`, check Core availability, not the worker. A person can watch a verified address with `hc attach --observe <address>` on the same Core. Only the operator decides whether to attach interactively with `hc attach <address>` and dismiss a dialog. Never send keys to approve or dismiss anything.
+Use the round's binary for messages and inspection. It checks the selected Core and the current registration in `state/terminals.json`. A name or an address alone is not proof of ownership. Run `bin/factory agents list` before acting. For `?`, first read what `bin/factory agents list` says of the worker: a state such as `kept` or `replaced` comes with its cause (section 13). Only a `?` in that list is about Core: check Core availability, not the worker, and for a whole team also an old terminal that came back. To watch a verified worker, a person asks with `bin/factory agents commands <name>`: the factory prepares the full `hc attach --observe` command in a private file and prints its path. Pass on the path, not the content. Only the operator decides whether to type in a worker's terminal and dismiss a dialog. To type, the operator asks for the same watch file and runs its command without `--observe`; an agent never does. Never send keys to approve or dismiss anything.
 
-The orchestrator uses `bin/factory assign` once per hand-off, with item-specific pointers in `--text` or `--file`. Do not repeat the role or PLAN.md. The command records the event and sends one prompt unless a wait will deliver it. Send no second work prompt. Read the current item board once with `bin/factory show <item>`. The command renders from the log even if the board file is stale. Reuse it until the item changes or a handover needs a fresh read. Keep the pre-hand-off `agents list` check, but do not repeat it just to rediscover a name. The binary still verifies ownership on each action.
+The orchestrator uses `bin/factory assign` once per hand-off, with item-specific pointers in `--text` or `--file`. Do not repeat the role or PLAN.md. The command records the event and sends one prompt unless a wait will deliver it. Send no second work prompt, except the one prompt after a worker's return, for a prompt that was not sent or a closing command that was refused (section 13). Read the current item board once with `bin/factory show <item>`. The command renders from the log even if the board file is stale. Reuse it until the item changes or a handover needs a fresh read. Keep the pre-hand-off `agents list` check, but do not repeat it just to rediscover a name. The binary still verifies ownership on each action.
 
 When a prompt is unconfirmed, check the board and have the recipient check its inbox. The text may already have arrived. Do not resend automatically. Use `bin/factory agents send <name> --text "<instruction>"` for a direct instruction, not to change the board.
 
@@ -35,7 +36,7 @@ You act when:
 - the plan gives you the phase approvals, and the orchestrator asks for one;
 - the orchestrator asks for a merge.
 
-**Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting.
+**Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, a kept orchestrator, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting.
 
 Look at `bin/factory status` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
 
@@ -403,3 +404,52 @@ The command prints two tables that reconcile horizontally and vertically with ea
 When displayed known values do not add to their displayed total (the `Total` row vertically in `## By category` and `## By item`, or the `Known cost (est.)` column horizontally across the seven categories in `## By item`), a `Rounding difference in ...` line outside that table gives `displayed total minus sum of displayed known values`, omits zero differences, and keeps `?` excluded.
 
 The tables are followed by the `Coverage:` line, a factual note when `board/events.jsonl` is absent, empty, or unreadable, the missing-cost note when unknown sessions exist (`?` and `+`), and the token footer.
+
+## 13. Workers in a window, and the way back to work
+
+None of this is required: a round runs the same without the Herdr window, an observer or the dashboard. A worker's terminal needs no pane, and a pane there costs the worker its round (below).
+
+### The arrangement
+
+- One observer pane for each worker that you want to watch. Run `bin/factory agents commands <name>`: the factory writes the full command for this Core into a private file under `state/commands/` and prints its path. Run the command of that file in a new pane of the window. A pane that starts a program without a shell takes the same words from the JSON array under the command. Watching with `hc attach --observe` neither types nor resizes, and the worker's own terminal gets no pane.
+- The dashboard has a place of its own: the browser, with `bin/factory view --open`, or a terminal that is neither a worker's nor an observer's. The command serves the page from the terminal where it runs. `bin/factory status` prints the same state in any terminal.
+
+Give a file of commands to the person who runs it, on the machine and with the account of the factory. Pass on the path, not the content.
+
+### What changes a worker's terminal
+
+| Action in the window | What it does to the worker | Undo |
+| --- | --- | --- |
+| Give the worker's terminal a pane | Sets keep: the round refuses the worker, which goes on running | The release for a pane, below |
+| The keep button of a peek | Sets keep | The release that applies, below |
+| Label its terminal for a space (`herdr.space`) | The label alone changes nothing. When the window adopts the terminal into the space, it gives it a pane and sets keep | The release for a pane |
+| Type through an interactive view | What you type reaches the worker's program | None. Read the screen with `bin/factory agents read <name>` before the worker gets work |
+| The change of size that an interactive view causes | Changes the size of the worker's terminal | Close the view. Whether the old size returns by itself is not documented; no ownership check reads it |
+| Close the worker's pane, or the tab or space that contains it | Ends the worker | A release does not bring it back. The way back is `bin/factory agents remove <name>`, then `bin/factory agents add <name>` |
+
+### The two releases
+
+A person releases a kept worker. The factory never changes keep, and an agent does not release a worker.
+
+- **Without a pane or without the app:** `hc keep <address> --off`. The factory prepares the full command for this Core: ask with `bin/factory agents commands <name>` and run the command of the file it names.
+- **With a pane:** `herdr-app do terminal.park --terminal <address in that window>`, which also removes the pane. The address is the one that `herdr-app ls` lists in that window for the terminal with the worker's name, with the name of the machine in front when the Core is on another machine. Do not close the pane: that ends the worker.
+
+What a pane that remains after `hc keep --off` does is not documented, and the app could set keep again. After either release, `bin/factory agents list` no longer shows the worker as `kept`. A launch that was never ready gets no prompt after its release: run `bin/factory agents remove <name>`, then `bin/factory agents add <name>`.
+
+### Replaced, lost or unverified
+
+A **replaced** worker has another program in its terminal than the one that was registered. A person looks first, because the terminal can hold the same agent with work in progress. `bin/factory agents commands <name>` prepares the full commands, in this order: `hc attach --observe` to look, then `hc kill`, then `hc rm`. Then run `bin/factory agents add <name>`. The factory sends that terminal no input, stop or removal.
+
+For a **lost** or **unverified** worker, look at `bin/factory agents list` again. If the state lasts, a person looks at the terminal and decides, with the same prepared commands. No replacement is safe before that look.
+
+An **old terminal that comes back** after `bin/factory agents remove`: before a new launch `agents list` shows `NAME TAKEN` with its address, and after one it can show `?` for the whole team. Core can bring back a kept terminal, so the removal of a kept record printed the command for it, `bin/factory agents commands <name> --old <address>`: it prepares the commands that look at that terminal, end it and remove its record.
+
+### Back to work
+
+The orchestrator has these rules in its role. Your part as the assistant:
+
+- Bring the operator the reference in the orchestrator's question, `bin/factory agents commands <name>` with the path that it prints, not the content of the file.
+- Answer the question as soon as the operator decides: after a release, once `bin/factory agents list` no longer shows the worker as `kept`, and at once for any other decision.
+- A kept or unverified orchestrator can ask nothing: bring its reference to the operator yourself.
+- When the orchestrator is verified again, look first: `agents list`, the board, and whether a prompt to it was left unconfirmed. If it is free and no delivery to it is uncertain, send one prompt: `bin/factory agents send orchestrator --text 'Read your inbox, act on it and start your wait.'` A prompt that was delivered after its return, such as the one of a new `answer`, counts as this prompt. While the round is held it waits for the resume.
+- An unconfirmed prompt is in the warning of the command that sent it. Without that output, read the screen with `bin/factory agents read <name>`. If the screen does not settle it, send nothing: the stall limit reports the agent as before.
