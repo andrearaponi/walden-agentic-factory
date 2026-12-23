@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -287,6 +289,15 @@ func TestHealthR1AC2(t *testing.T) {
 	r.merge(hm(11, 32), "A", "merge.done")
 	r.assign(hm(11, 33), "A", "implementation", "demo-impl")
 	item("a merge, for an item assigned again", 11, 42, "  A: merged in app 10 min ago; "+noFixes)
+
+	// The form of the log takes a day that no month has. Its time cannot be
+	// read, and that is not zero.
+	r.done("2026-12-32T08:20:00.000Z", "B", "design")
+	wantLines(t, "an unreadable time", block(r.health(11, 50), "  B:")[:1],
+		"  B: design closed, time unknown; "+noFixes)
+	if got, want := r.waits(11, 50), "  waits on orchestrator: B, next step, time unknown"; !slices.Contains(got, want) {
+		t.Errorf("a wait with an unreadable time: %q is not in %q", want, got)
+	}
 }
 
 func TestHealthR1AC3(t *testing.T) {
@@ -1317,6 +1328,46 @@ func TestHealthR3AC8(t *testing.T) {
 	queued.item(hm(10, 1), "Q")
 	wantLines(t, "a queued item", queued.waits(10, 5), none)
 
+	// A diagnostic that has reported is settled, also when its report is the
+	// last thing to close.
+	report := newHealthRound(t)
+	report.item(hm(9, 1), "A")
+	report.add(hm(9, 1), "item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first",
+		"source": "plan", "scope": "diagnostic-only",
+		"worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/D", "branch": "b", "base": "main"}}})
+	report.codeReview(hm(9, 2), "A", 1)
+	report.request(hm(9, 3), "A", "app")
+	report.merge(hm(9, 4), "A", "merge.done")
+	report.assign(hm(9, 5), "D", "reproduction", "demo-reviewer")
+	report.assign(hm(9, 6), "", "integration", "demo-impl")
+	report.done(hm(10, 0), "", "integration")
+	wantLines(t, "a diagnostic at work", report.waits(10, 5), none)
+	report.done(hm(15, 0), "D", "reproduction")
+	wantLines(t, "the diagnostic reported", report.waits(15, 1), follows+"1 min")
+
+	// A blocking question of an integrated item is a wait of its own, and its
+	// answer starts the age again.
+	later := build(false)
+	later.ask(hm(15, 0), "A", 1, "operator", true)
+	wantLines(t, "a question of a merged item", later.waits(15, 5), "  waits on operator: question 1 of A, 5 min")
+	later.answer(hm(15, 20), 1)
+	wantLines(t, "its answer", later.waits(15, 21), follows+"1 min")
+
+	// A request that a correction gave up does not keep the item unsettled.
+	given := newHealthRound(t)
+	given.item(hm(9, 1), "A")
+	given.codeReview(hm(9, 2), "A", 1)
+	given.request(hm(9, 3), "A", "app")
+	given.request(hm(9, 3), "A", "api")
+	given.assign(hm(9, 4), "A", "fixes", "demo-impl")
+	given.done(hm(9, 5), "A", "fixes")
+	given.codeReview(hm(9, 6), "A", 2)
+	given.request(hm(9, 7), "A", "app")
+	given.assign(hm(9, 8), "", "integration", "demo-impl")
+	given.done(hm(10, 0), "", "integration")
+	given.merge(hm(15, 0), "A", "merge.done")
+	wantLines(t, "the second request given up", given.waits(15, 1), follows+"1 min")
+
 	// A round without a closed round step has none.
 	bare := newHealthRound(t)
 	bare.item(hm(9, 1), "A")
@@ -1653,4 +1704,73 @@ func TestHealthR4AC4(t *testing.T) {
 		}
 		wantLines(t, name+", the link put back", lines())
 	}
+}
+
+// folderState is the name, size, time and bytes of everything in a folder.
+func folderState(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		var content []byte
+		if info.Mode().IsRegular() {
+			if content, err = os.ReadFile(path); err != nil {
+				return err
+			}
+		}
+		out = append(out, fmt.Sprintf("%s %v %d %d %q", path, info.Mode(), info.Size(), info.ModTime().UnixNano(), content))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestHealthNFR2(t *testing.T) {
+	r := newHealthRound(t)
+	r.item(hm(9, 1), "A")
+	r.codeReview(hm(9, 2), "A", 1, "major")
+	r.assign(hm(9, 3), "", "integration", "demo-impl")
+	r.done(hm(9, 4), "", "integration")
+
+	lock, err := os.OpenFile(filepath.Join(r.dir, "state", "events.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+
+	before := folderState(t, r.dir)
+	read := make(chan string, 1)
+	opts := testOpts(time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC))
+	opts.Herdr = r.team.Core
+	opts.WithTelemetry = true
+	go func() {
+		res, err := Read(context.Background(), r.dir, opts)
+		if err != nil {
+			read <- err.Error()
+			return
+		}
+		var out bytes.Buffer
+		_ = FormatText(&out, res)
+		read <- out.String()
+	}()
+	select {
+	case text := <-read:
+		if len(sectionOf(text, "Health")) == 0 {
+			t.Errorf("no section: %s", text)
+		}
+	case <-time.After(60 * time.Second): // clock-bound
+		t.Fatal("the reading did not end while the log lock was held")
+	}
+	wantLines(t, "the folder after a reading", folderState(t, r.dir), before...)
 }

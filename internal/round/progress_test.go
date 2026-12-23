@@ -387,6 +387,31 @@ func TestHealthR3AC8Moves(t *testing.T) {
 	l.merged("B", "app")                                            // 14
 	l.seqs("after a delivery", 8, 8, 0, 0, 0, 0, 0, 0)
 
+	// A diagnostic that has reported is settled, also when its report is the
+	// last thing to close.
+	l = newProgressLog(t)
+	l.item("A") // 2
+	l.add("item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first", "source": "plan",
+		"scope":     "diagnostic-only",
+		"worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/D", "branch": "b", "base": "main"}}}) // 3
+	l.ready("A", "app")                          // 4, 5, 6
+	l.merged("A", "app")                         // 7
+	l.assign("D", "reproduction", "demo-tester") // 8
+	l.closeRound("integration", false)           // 9, 10
+	l.done("D", "reproduction")                  // 11
+	l.seqs("a diagnostic reports last", 10, 0, 11)
+
+	// A blocking question of an integrated item is a wait of its own, and its
+	// answer makes the move due again.
+	l = newProgressLog(t)
+	l.item("A") // 2
+	l.ready("A", "app")
+	l.merged("A", "app")               // 6
+	l.closeRound("integration", false) // 7, 8
+	l.add("question.asked", "A", map[string]any{"number": 1, "audience": "operator", "blocking": true, "question": "q"})
+	l.add("question.answered", "", map[string]any{"number": 1, "answer": "y", "by": "operator"}) // 10
+	l.seqs("a question of a merged item", 8, 8, 0, 10)
+
 	// A round without a closed round step has none.
 	l = newProgressLog(t)
 	l.item("A")

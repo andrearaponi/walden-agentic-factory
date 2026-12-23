@@ -232,6 +232,7 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 }
 .res .dirty b,.res .dirty em{color:var(--rust)}
 .res .dirty code{background:color-mix(in srgb,var(--rust) 9%,var(--paper-2));color:var(--ink)}
+.health .sub{padding-left:.9rem}
 .events time{color:var(--pine);font-weight:500;margin-right:.65rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .foot{
   margin:0;padding:.75rem 1.6rem;background:var(--paper-2);border-top:1px solid var(--rule);

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T09:35:39Z
-last_modified: 2026-12-23T11:21:03Z
+last_modified: 2026-12-23T11:39:43Z
 approved_fingerprint: sha256:c4a6203d96c43d4fdb997cb1af462f1242ed5e75b375e6ef51c04f2e766c40ab
 source_design_approved_at: 2026-12-23T09:17:51Z
 source_design_fingerprint: sha256:de07d3016d6bab51c6f82d7aca48334f9aff066f27bbfbac9eef76c061d03d58
@@ -98,7 +98,7 @@ The approved design holds the words of every line, the rules for the moves and t
       expect_output: "--- PASS: TestHealthR4AC4 ("
       covers: ["R4.AC2", "R4.AC3", "R4.AC4"]
 
-- [ ] 4. Hold text and page together, and change the texts
+- [x] 4. Hold text and page together, and change the texts
   - Requirements: `R5.AC1`, `R5.AC2`, `NFR2`, `NFR3`, `C1`, `C3`, `C4`, `C5`
   - Design: The page, The other texts, Verification Plan, Failure Modes And Tradeoffs
   - Finish the style of the section, and change `references/running.md`, `README.md` and `references/lessons.md`.
