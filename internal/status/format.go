@@ -20,6 +20,8 @@ func FormatText(w io.Writer, res *Result) error {
 		note := ""
 		if ag.TakenByPane != "" {
 			note = fmt.Sprintf("  <- the name is used by another agent in terminal %s", ag.TakenByPane)
+		} else if ag.Cause != "" {
+			note = "  <- " + ag.Cause
 		} else {
 			switch ag.Status {
 			case "blocked":
@@ -55,6 +57,19 @@ func FormatText(w io.Writer, res *Result) error {
 		}
 	}
 
+	if len(d.Health) > 0 {
+		if _, err := fmt.Fprintln(w, "== Health"); err != nil {
+			return err
+		}
+		for _, entry := range d.Health {
+			for _, l := range entry {
+				if _, err := fmt.Fprintln(w, l.Cut()); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
 	if _, err := fmt.Fprintf(w, "== Waiting on the operator: %d blocking, %d non-blocking\n",
 		len(d.Waiting.Blocking), len(d.Waiting.NonBlocking)); err != nil {
 		return err
@@ -75,7 +90,11 @@ func FormatText(w io.Writer, res *Result) error {
 		return err
 	}
 	if len(d.Resources) == 0 {
-		if _, err := fmt.Fprintln(w, "  none in use"); err != nil {
+		none := "  none in use"
+		if d.ResourcesUnknown {
+			none = "  unknown: the lock folder cannot be listed"
+		}
+		if _, err := fmt.Fprintln(w, none); err != nil {
 			return err
 		}
 	} else {

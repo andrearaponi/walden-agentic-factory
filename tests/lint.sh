@@ -789,4 +789,169 @@ done
 if [ -z "$over" ]; then pass "the roles are within their limit of lines:$sizes"
 else fail "the roles are within their limit of lines" "over the limit:$over" "sizes:$sizes"; fi
 
+# A role names its principles on one line, and the list by role in the page of the borrowed
+# skills repeats the names. The line is all an agent has: an entry without a text or without
+# a trigger sends it nowhere, and a text that names a skill the factory does not ship sends it
+# to a skill that it cannot read. Every text keeps a row that says where it comes from.
+if python3 - > "$SCRATCH/principles.out" 2>&1 <<'PY'
+import glob, os, re, sys
+
+WORKING = ["orchestrator", "spec", "implementer", "reviewer", "tester"]
+SKILLS = "assets/factory/skills"
+PAGE = SKILLS + "/README.md"
+LIST = "## Principles by role"
+NAME = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`")
+NAMED_SKILL = re.compile(r"(?:\*\*([a-z][a-z0-9-]*)\*\*|`([a-z][a-z0-9-]*)`)\s+skill\b")
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+folders = sorted(name for name in os.listdir(SKILLS) if os.path.isdir(os.path.join(SKILLS, name)))
+shipped = set(name for name in folders if os.path.isfile(os.path.join(SKILLS, name, "SKILL.md")))
+bad, entries, count = [], {}, 0
+
+roles = sorted(os.path.basename(path)[:-3] for path in glob.glob("assets/factory/roles/*.md"))
+for role in sorted(set(roles) | set(WORKING)):
+    path = "assets/factory/roles/%s.md" % role
+    lines = [line for line in (read(path).split("\n") if os.path.isfile(path) else []) if line.startswith("**Principles.**")]
+    if len(lines) != (1 if role in WORKING else 0):
+        bad.append("%s: %d lines of principles" % (role, len(lines)))
+    if role not in WORKING or len(lines) != 1:
+        continue
+    found = list(NAME.finditer(lines[0]))
+    if not found:
+        bad.append("%s: no principle" % role)
+    entries[role] = []
+    for index, match in enumerate(found):
+        name = match.group(1)
+        end = found[index + 1].start() if index + 1 < len(found) else len(lines[0])
+        words = lines[0][match.end():end].strip(" ;.").split()
+        entries[role].append(name)
+        count += 1
+        if name not in shipped:
+            bad.append("%s: %s is not shipped in %s/" % (role, name, SKILLS))
+        if len(words) < 4 or words[0] != "when":
+            bad.append("%s: %s has no trigger" % (role, name))
+
+page = read(PAGE)
+origins, _, by_role = page.partition("\n" + LIST + "\n")
+listed = {}
+for line in by_role.split("\n## ")[0].split("\n"):
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    if line.startswith("|") and len(cells) == 2 and NAME.search(cells[1]):
+        listed.setdefault(cells[0], []).extend(NAME.findall(cells[1]))
+for role in sorted(set(entries) | set(listed)):
+    for name in sorted(set(entries.get(role, [])) - set(listed.get(role, []))):
+        bad.append("%s: %s is in the role, and not in the list of %s" % (role, name, PAGE))
+    for name in sorted(set(listed.get(role, [])) - set(entries.get(role, []))):
+        bad.append("%s: %s is in the list of %s, and not in the role" % (role, name, PAGE))
+
+for name in folders:
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in origins.split("\n") if line.startswith("| `%s` |" % name)]
+    if len(rows) != 1 or len(rows[0]) != 3 or not rows[0][1] or not rows[0][2]:
+        bad.append("%s: no row of %s says where it comes from and what was changed" % (name, PAGE))
+    for path in sorted(glob.glob(os.path.join(SKILLS, name, "**", "*.md"), recursive=True)):
+        for match in NAMED_SKILL.finditer(read(path)):
+            target = match.group(1) or match.group(2)
+            if target not in shipped:
+                bad.append("%s: names the skill %s, which is not shipped" % (name, target))
+
+for line in bad:
+    print(line)
+print("%d entries of principles" % count)
+sys.exit(1 if bad else 0)
+PY
+then pass "the principles of the roles are shipped, listed and attributed: $(tail -n 1 "$SCRATCH/principles.out")"
+else fail "the principles of the roles" "$(cat "$SCRATCH/principles.out")"; fi
+
+# Requirements with a risk are read before their approval, and a maintenance item with one
+# before it is built. The list of the risks is in the plan alone, and the roles lead to it: a
+# role that lost its way there, or a sentence of the rule before this one, sends an agent past
+# the reviewer, and no command would notice.
+if python3 - > "$SCRATCH/risks.out" 2>&1 <<'PY'
+import glob, os, sys
+
+PLAN = "assets/factory/PLAN.md"
+ROLES = ["assets/factory/roles/%s.md" % role for role in ("spec", "orchestrator", "reviewer", "implementer")]
+OLD = [
+    "approved as soon as they are in review",
+    "Open the review, and approve when the approval is yours",
+    "The requirements need no reading",
+    "straight to an implementer, then to the reviewer",
+    "Implement and test directly, with no specification and no Walden step",
+    "The requirements are approved when they are in review",
+    "No specification: an implementer, then the reviewer",
+    "It goes to an implementer, and then to the reviewer",
+]
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+bad = []
+before, heading, after = read(PLAN).partition("\n### Risks\n")
+section, _, rest = after.partition("\n#")
+entries = [line for line in section.split("\n") if line.startswith("- ")]
+if not heading or not entries:
+    bad.append("%s: no list of risks under \"Risks\"" % PLAN)
+if '"Risks"' not in before + rest:
+    bad.append("%s: no way to the list of risks" % PLAN)
+for path in ROLES:
+    if 'PLAN.md, "Risks"' not in read(path):
+        bad.append("%s: no way to the list of risks" % path)
+files = ["SKILL.md"] + sorted(glob.glob("references/*.md")) + sorted(glob.glob("assets/factory/**/*.md", recursive=True))
+files += [page for page in ("README.md",) if os.path.isfile(page)]
+for path in files:
+    # A sentence that a line break splits is the same sentence.
+    text = " ".join(read(path).split())
+    bad.extend("%s: the old rule: %s" % (path, words) for words in OLD if words in text)
+for line in bad:
+    print(line)
+print("%d risks" % len(entries))
+sys.exit(1 if bad else 0)
+PY
+then pass "the roles and the plan lead to one list of $(tail -n 1 "$SCRATCH/risks.out")"
+else fail "the way to the list of risks" "$(cat "$SCRATCH/risks.out")"; fi
+
+# A kept worker refuses the round until a person releases it. The statements about that,
+# and about a window, are each in the file whose reader needs them.
+if python3 -I tests/kept-instructions.py . > "$SCRATCH/kept.out" 2>&1
+then pass "the instructions for a kept worker and a window (herdr-observers R1.AC9 R1.AC17 R3.AC1 R3.AC2)"
+else fail "the instructions for a kept worker and a window" "$(cat "$SCRATCH/kept.out")"; fi
+
+# The rules on how an item is proven are one text, a procedure that the roles of the spec
+# writer, the reviewer and the implementer name by its path, and the list of risks leads to
+# its definition of a harness. A way that is lost leaves an agent to plan proofs without the
+# rules, and no command would notice.
+if python3 - > "$SCRATCH/proven.out" 2>&1 <<'PY'
+import os, sys
+
+PATH = "{{FACTORY}}/skills/verification-design/SKILL.md"
+TEXT = "assets/factory/skills/verification-design/SKILL.md"
+PLAN = "assets/factory/PLAN.md"
+ROLES = ["assets/factory/roles/%s.md" % role for role in ("spec", "reviewer", "implementer")]
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+bad = []
+for path in ROLES:
+    if PATH not in read(path):
+        bad.append("%s: no way to how an item is proven" % path)
+# Only the part "Risks" counts: the path elsewhere in the plan leads nobody from the list.
+section = read(PLAN).partition("\n### Risks\n")[2].partition("\n#")[0]
+if '`%s`, "What a harness is"' % PATH not in section:
+    bad.append("%s: no way from the list of risks to what a harness is" % PLAN)
+if not os.path.isfile(TEXT) or "\n## What a harness is\n" not in read(TEXT):
+    bad.append('%s: no part "What a harness is"' % TEXT)
+for line in bad:
+    print(line)
+sys.exit(1 if bad else 0)
+PY
+then pass "the roles and the list of risks lead to how an item is proven"
+else fail "the way to how an item is proven" "$(cat "$SCRATCH/proven.out")"; fi
+
 finish

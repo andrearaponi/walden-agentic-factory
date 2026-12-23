@@ -262,7 +262,7 @@ func (s settingsFile) write() error {
 	return atomicWriteFile(s.path, s.data, 0o644)
 }
 
-func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile) ([]string, error) {
+func applySkills(factoryDir string, row Row, tokens []string, plan *launchPlan) ([]string, error) {
 	wanted, filtered := wantedSkills(row)
 	if !filtered {
 		return tokens, nil
@@ -281,6 +281,7 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 					skill, row.Name,
 				)
 			}
+			plan.skills = append(plan.skills, skillEntry{skill, path})
 			if !slices.Contains(out, path) {
 				out = append(out, "--skill", path)
 			}
@@ -300,6 +301,9 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 				"team.tsv: the skill %s of %s is not installed for Claude Code (~/.claude/skills): the agent would start without it.",
 				strings.Join(missing, ", "), row.Name,
 			)
+		}
+		for _, skill := range wanted {
+			plan.skills = append(plan.skills, skillEntry{skill, installed[skill]})
 		}
 		settings := map[string]any{}
 		var out []string
@@ -323,12 +327,14 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 			var rawJSON []byte
 			if strings.HasPrefix(strings.TrimLeft(val, " \t\r\n"), "{") {
 				rawJSON = []byte(val)
+				plan.overridesFrom = "the settings in the arguments of the row"
 			} else {
 				var readErr error
 				rawJSON, readErr = os.ReadFile(val)
 				if readErr != nil {
 					return nil, fmt.Errorf("team.tsv: the settings of %s cannot be read as JSON (%s): %v", row.Name, val, readErr)
 				}
+				plan.overridesFrom = val
 			}
 			var decoded any
 			if unmarshalErr := json.Unmarshal(rawJSON, &decoded); unmarshalErr != nil {
@@ -361,6 +367,7 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 			if !ok {
 				return nil, fmt.Errorf("team.tsv: the settings of %s cannot be read as JSON (skillOverrides): expected a JSON object", row.Name)
 			}
+			plan.overrides = ov
 			for k, v := range ov {
 				hidden[k] = v
 			}
@@ -372,7 +379,7 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 		if err != nil {
 			return nil, err
 		}
-		*file = settingsFile{path: outPath, data: append(data, '\n')}
+		plan.settings = settingsFile{path: outPath, data: append(data, '\n')}
 		return append(out, "--settings", outPath), nil
 
 	default:
@@ -383,7 +390,7 @@ func applySkills(factoryDir string, row Row, tokens []string, file *settingsFile
 	}
 }
 
-func rowArguments(absFactory string, row Row, settings *settingsFile) (extra []string, roleFile string, hasRole bool, err error) {
+func rowArguments(absFactory string, row Row, plan *launchPlan) (extra []string, roleFile string, hasRole bool, err error) {
 	roleFile = filepath.Join(absFactory, "roles", row.Role+".md")
 	info, statErr := os.Stat(roleFile)
 	if statErr != nil || info.IsDir() {
@@ -407,7 +414,7 @@ func rowArguments(absFactory string, row Row, settings *settingsFile) (extra []s
 	for i, tok := range rawTokens {
 		tokens[i] = fill(tok)
 	}
-	extra, err = applySkills(absFactory, row, tokens, settings)
+	extra, err = applySkills(absFactory, row, tokens, plan)
 	if err != nil {
 		return nil, "", false, err
 	}

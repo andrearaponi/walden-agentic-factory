@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
@@ -71,6 +73,11 @@ func reviewSubmit(c *Context) error {
 	if err := c.roundCommits(s, data); err != nil {
 		return err
 	}
+	// After the other checks, so that a round with two mistakes gets the
+	// message that it always got.
+	if err := c.roundRepeats(s, data); err != nil {
+		return err
+	}
 	written, err := c.write("review.round", s.id(), data, text)
 	if err != nil {
 		return err
@@ -127,6 +134,39 @@ func (c *Context) roundShape(data map[string]any) error {
 			return c.misfit(command, "commits.%s: not a commit of 7 to 40 hexadecimal digits", repo)
 		}
 		commits[repo] = strings.ToLower(sha)
+	}
+	return nil
+}
+
+// roundRepeats refuses a title that goes back to a finding that the item does
+// not have. It is not a check of the log, which would refuse a log that exists:
+// findings are never removed, so the state that was read is enough. A round of
+// the integration has no item.
+func (c *Context) roundRepeats(s scope, data map[string]any) error {
+	if s.item == nil {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, f := range s.item.Findings {
+		have[f.ID] = true
+	}
+	findings, _ := data["findings"].([]any)
+	for i, element := range findings {
+		one, _ := element.(map[string]any)
+		title, _ := one["title"].(string)
+		relation, id, ok := roundpkg.GoesBack(title)
+		if !ok || have[id] {
+			continue
+		}
+		stands := "nothing"
+		if id != "" {
+			if runes := []rune(id); len(runes) > 40 {
+				id = string(runes[:40]) + "…"
+			}
+			stands = strconv.Quote(id)
+		}
+		return Refuse("factory review submit: findings[%d].title: after %q stands %s, which is not the id of an earlier finding of %s",
+			i, string(relation)+":", stands, s.name())
 	}
 	return nil
 }

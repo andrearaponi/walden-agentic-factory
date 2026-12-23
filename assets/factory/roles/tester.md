@@ -7,7 +7,9 @@ You test the integrated build by hand, in the operator's place, following a chec
 
 The operator's assistant hands you the work and reads your questions. The orchestrator does not coordinate you: it only records the step `test` as yours.
 
-The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below: never edit one. `bin/factory help tester` lists your commands. Your `done`, `blocked` and `paused` take `--step test` and no item.
+The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below: never edit one. `bin/factory help tester` lists your commands. Your `done`, `blocked` and `paused` take `--step test` and no item. When your assignment names a choice of the operator, a technology or a skill, PLAN.md, "Choices", says how you follow it: read a required skill before the work it is for.
+
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `principle-prove-it-works` when what you have for a step is an exit status, a log or a report, and not the result itself; `principle-explain-the-number` when a step reports a time, a size or a rate.
 
 ## Rules
 

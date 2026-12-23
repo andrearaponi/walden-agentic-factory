@@ -10,10 +10,13 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/agents"
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 )
 
 // cursorLimit is how long a prompt waits for the lock of its addressee.
@@ -39,12 +42,7 @@ func (c *Context) deliver(to, text string) {
 			}
 		}
 	}
-	// Keep the original board message in the sender's local warning.
-	// Core may have received it even when we have no confirmation.
-	what := fmt.Sprintf("confirm prompt to %s with %q (check factory inbox before resending)", to, text)
-	sent := c.send(what, func(ctx context.Context) error {
-		return c.corePrompt(ctx, to, text, boardPrompt)
-	})
+	sent := c.send(to, text)
 
 	// Without the lock the prompt is sent all the same: an agent that gets an
 	// event twice is better than one that never gets it.
@@ -87,15 +85,34 @@ func (c *Context) pendingPromptEvents(cursor int64) []board.Event {
 	return pending
 }
 
-// send makes a call to Herdr and says whether Herdr took it.
-func (c *Context) send(what string, call func(context.Context) error) bool {
+// send gives Core one board prompt and says whether Core took it. A refused
+// terminal got no input, so that warning differs from the one for a reply that
+// never came.
+func (c *Context) send(to, text string) bool {
 	_, err := within(c, herdrLimit, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, call(ctx)
+		return struct{}{}, c.corePrompt(ctx, to, text, boardPrompt)
 	})
-	if err != nil {
-		c.warn("could not %s: %v", what, err)
+	var refused *herdr.OwnershipError
+	switch {
+	case errors.As(err, &refused):
+		c.warn("%s", withheld(to, text, refused))
+	case err != nil:
+		// Keep the original board message in the sender's local warning.
+		// Core may have received it even when we have no confirmation.
+		c.warn("could not confirm prompt to %s with %q (check factory inbox before resending): %v", to, text, err)
 	}
 	return err == nil
+}
+
+// withheld says that a prompt never left, why, and what comes next. Only a
+// kept worker that was ready can be sent the same prompt after its release.
+func withheld(to, text string, refused *herdr.OwnershipError) string {
+	said := "nothing was sent to " + to + ": " + herdr.Cause(to, refused.Address, refused.Condition) + ". " +
+		herdr.NextStep(to, refused.Condition, refused.Ready)
+	if refused.Condition.State == herdr.Kept && refused.Ready {
+		said += " " + herdr.AfterRelease("bin/factory agents send "+agents.ShellQuote(to)+" --text "+agents.ShellQuote(text))
+	}
+	return said
 }
 
 func (c *Context) warn(format string, a ...any) {
