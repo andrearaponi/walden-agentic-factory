@@ -239,6 +239,7 @@ func TestTelemetryDaemon_R1_AC4_DisabledExitsZeroEmptyStdout(t *testing.T) {
 func TestTelemetryDaemon_R2_AC2_StandaloneSampleZeroHTTPThenExportDelivers(t *testing.T) {
 	factory := makeDaemonFactory(t, "")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 
@@ -395,6 +396,7 @@ func TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents(t *test
 		factory := makeDaemonFactory(t, "")
 		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, factory, col.URL, "metadata")
 		env := []string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 			"OTEL_EXPORTER_OTLP_COMPRESSION=none",
@@ -446,6 +448,7 @@ func TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents(t *test
 		factory := makeDaemonFactory(t, "")
 		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, factory, col.URL, "metadata")
 		env := []string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 			"OTEL_EXPORTER_OTLP_COMPRESSION=none",
@@ -475,6 +478,7 @@ func TestTelemetryDaemon_R20_AC3_SingleInstanceAndConcurrentStartRace(t *testing
 	bin := buildDaemonTestBinary(t)
 	factory := makeDaemonFactory(t, "")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
@@ -517,6 +521,7 @@ func TestTelemetryDaemon_R20_AC3_SingleInstanceAndConcurrentStartRace(t *testing
 
 	// Finding 1.4: held daemon.lock with missing/unreadable daemon.pid prints "pid unknown".
 	fUnk := makeDaemonFactory(t, "")
+	telemetrytest.Yes(t, fUnk, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	unkState := filepath.Join(fUnk, "state", "telemetry")
 	lk, err := lifecycle.TryLockDaemon(unkState, true)
@@ -535,6 +540,7 @@ func TestTelemetryDaemon_R20_AC4_StalePIDOverwritten(t *testing.T) {
 	factory := makeDaemonFactory(t, "")
 	telemetrytest.NewChildren(bin, factory, "").Register(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
@@ -600,6 +606,7 @@ func TestTelemetryDaemon_R20_AC6_RealProcessStopAndLock(t *testing.T) {
 		factory := makeDaemonFactory(t, "")
 		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, factory, col.URL, "metadata")
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		col.SetBlock(started, release)
@@ -802,6 +809,7 @@ func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testi
 	factory := makeDaemonFactory(t, "")
 	telemetrytest.NewChildren(bin, factory, "").Register(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
 		"OTEL_EXPORTER_OTLP_COMPRESSION=none",
@@ -894,6 +902,7 @@ func TestTelemetryDaemon_R20_AC9_InvalidDaemonFlagsAndModesExit2(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(secretFactory, "factory.env"), []byte("ROUND=r1\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		telemetrytest.Yes(t, secretFactory, col.URL, "metadata")
 		stateDir := filepath.Join(secretFactory, "state", "telemetry")
 		if err := os.Chmod(stateDir, 0o500); err != nil {
 			t.Fatal(err)
@@ -978,6 +987,7 @@ func TestLifecycle_EndToEnd_Binary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(factory, "factory.env"), []byte(envText), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	if err := os.WriteFile(filepath.Join(lockDir, "suite.dirty"), []byte("dirty suite\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -264,6 +264,10 @@ BG_PIDS="$BG_PIDS $MOCK_PID"
 if wait_for "$MOCK_PORT_FILE" 5; then
   MOCK_PORT=$(tr -d ' \t\r\n' < "$MOCK_PORT_FILE")
   MOCK_URL="http://127.0.0.1:${MOCK_PORT}"
+  # The operator's yes for this round and this loopback collector.
+  sed "s|^- \*\*Telemetry:\*\* <.*|- **Telemetry:** on, $MOCK_URL, metadata|" "$SC_TEL/round/PLAN.md" > "$SC_TEL/round/PLAN.md.yes"
+  mv "$SC_TEL/round/PLAN.md.yes" "$SC_TEL/round/PLAN.md"
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT="%s"\n' "$MOCK_URL" >> "$SC_TEL/round/factory.env"
   if HOME="$SC_TEL/fake-home" CLAUDE_CONFIG_DIR="$SC_TEL/fake-home/.claude" \
       OTEL_EXPORTER_OTLP_ENDPOINT="$MOCK_URL" FACTORY_OTEL_CAPTURE=metadata \
       "$HELPER" exec --scratch "$SC_TEL" --allow-loopback-otel -- bin/factory telemetry sample > "$SCRATCH/t12-sample.out" 2>&1 && \

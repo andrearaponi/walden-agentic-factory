@@ -399,6 +399,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 
 	realCheckout, _ := filepath.EvalSymlinks(checkout)
 	_ = os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n\nFactory folder: `"+dir+"`\nCheckout: "+realCheckout+"\n"), 0o644)
+	telemetrytest.Yes(t, dir, "http://127.0.0.1:4318", "metadata")
 	_ = os.WriteFile(filepath.Join(dir, "RETRO.md"), []byte("# Retro\n\nPath: "+dir+"\n\n## Actions\n\n| Action |\n| --- |\n| Ship it |\n"), 0o644)
 
 	// Conflicting STATUS.md falsely claims both A and B are delivered.

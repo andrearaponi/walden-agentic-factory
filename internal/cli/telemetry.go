@@ -39,6 +39,11 @@ func runTelemetryExport(c *Context) error {
 		Now:  c.Env.Now,
 		Zone: c.Env.Zone,
 	}
+	settings, refusal := telemetry.SendSettings(c.Factory, opts, telemetry.SendCommand)
+	if refusal != nil {
+		return Refuse("%s", refusal.Error())
+	}
+	opts.Resolved = &settings
 	if err := telemetry.ExportPass(context.Background(), c.Factory, flagBoolVal(c.Flags, "final"), opts); err != nil {
 		return Refuse("telemetry: %s", err.Error())
 	}

@@ -173,6 +173,7 @@ func TestServeCLI_R1_AC1_StartLockPIDAndTelemetryStatus(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	cmd := exec.Command(bin, "serve", "--factory", dir)
 	cmd.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
@@ -242,6 +243,7 @@ func TestServeCLI_R1_AC2_SecondServeRefused(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Start first factory serve with telemetry enabled (holds both serve.lock and daemon.lock).
 	first := exec.Command(bin, "serve", "--factory", dir)
@@ -322,6 +324,7 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Start a standalone telemetry daemon holding state/telemetry/daemon.lock.
 	daemon := exec.Command(bin, "telemetry", "daemon", "--foreground", "--factory", dir)
@@ -454,6 +457,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 
 			col := telemetrytest.NewCollector(t)
+			telemetrytest.Yes(t, dir, col.URL, "metadata")
 			logStarted := make(chan struct{}, 1)
 			release := make(chan struct{})
 			var releaseOnce sync.Once
@@ -610,6 +614,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			rt := herdrtest.Install(t)
 			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 			col := telemetrytest.NewCollector(t)
+			telemetrytest.Yes(t, dir, col.URL, "metadata")
 			pidFile := filepath.Join(rt.State, "watch.pid")
 
 			cmd := exec.Command(bin, "serve", "--factory", dir)
@@ -847,6 +852,7 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		serveScrubEnv(t)
 		dir := newServeCLIFactory(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, dir, col.URL, "metadata")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 
 		t0 := time.Date(2026, 12, 11, 19, 41, 0, 0, time.UTC)
@@ -1305,6 +1311,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		telemetrytest.NewChildren(bin, dir, filepath.Join(rt.Bin, "hc")).Register(t)
 
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, dir, col.URL, "metadata")
 		logStarted := make(chan struct{}, 1)
 		release := make(chan struct{})
 		var releaseOnce sync.Once
@@ -1510,6 +1517,7 @@ func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	telDir := filepath.Join(stateDir, "telemetry")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
 	telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)

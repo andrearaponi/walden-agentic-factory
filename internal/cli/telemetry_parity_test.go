@@ -272,6 +272,7 @@ func runGoParityRound(t *testing.T, captureMode string) ([]parityRequest, string
 	if err := os.WriteFile(filepath.Join(factory, "factory.env"), []byte(strings.Join(envLines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	telemetrytest.Yes(t, factory, col.URL, captureMode)
 
 	// Materialize git commit worktree.
 	materializeParityGitCommit(t, roundDir, factory, root)
