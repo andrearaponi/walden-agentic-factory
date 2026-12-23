@@ -56,7 +56,7 @@ The cursor can be ahead of the events in memory, when an event was appended and 
 
 - *Settled before it was seen* (`R1.AC5`): the events new for the caller that asked for a move of the caller that is settled.
 - *No confirmed arrival* (`R2.AC1`): an open move of work whose assignment is new for its holder, when the holder has recorded nothing in that scope since. An actor's own events are never new for it, so a step that an agent assigned to itself is not there.
-- *New for the orchestrator* (`R2.AC3`): counted for the first agent of `team.tsv` with that role, as `wait` chooses it. When there is none, or the file cannot be read, a line says so.
+- *New for the orchestrator* (`R2.AC3`): counted for the first agent of `team.tsv` with that role, ready or not: a lost orchestrator is a case to show. When there is none, or the file cannot be read, a line says so.
 - *Unknown* (`R2.AC4`): one line for each agent, with the file and the cause, outside the list of hand-offs. The rest of the answer stays.
 
 ### The look at a wait
@@ -64,10 +64,12 @@ The cursor can be ahead of the events in memory, when an event was appended and 
 `Look(actor)`:
 
 1. No mark file: no wait runs. Nothing else is opened.
-2. It opens the lock file of the actor, which it never makes, and tries the lock without waiting. A lock that another holds is `ErrBusy`. Once it has the lock it calls the hook `AfterLock`, as `Lock` does, which only tests set.
+2. It opens the lock file of the actor without the flag that makes it, and tries the lock with the present call that does not wait. A lock that another holds is `ErrBusy`. A lock file that is gone is an error, and stays gone.
 3. With the lock it asks `Running`, the present test, and releases the lock.
 
-A wait makes and removes its mark only under that lock. So a wait that starts or prints during a look waits for the lock and goes on (`R4.AC5`). Without the lock, the test for the mark could make a starting wait fail.
+`Lock` and `Look` share the few lines after the lock is taken: they call the hook `AfterLock`, which only tests set, and give the `Locked` that `Running` needs.
+
+A wait makes its mark only under that lock. So a wait that starts or prints during a look waits for the lock and goes on (`R4.AC5`). Without the lock, the test for the mark could make a starting wait fail. A wait that a signal ends gives its mark back without the lock. The file stays, and the look finds either a wait that still runs or none.
 
 What is printed:
 
@@ -79,7 +81,9 @@ What is printed:
 | busy lock | unknown: another command holds the lock, a prompt on its way does so for up to 10 seconds, read again | no |
 | any other error | unknown, with the cause | no |
 
-The third row is the one difference from `wait` and `inbox`, which read such a mark as a running wait. It holds for both waits that the assistant sees. `Running` and the refusal of a second wait do not change.
+The third row is the one difference from `wait` and from the commands that send a board prompt, which read such a mark as a running wait. It holds for both waits that the assistant sees. `Running` and the refusal of a second wait do not change.
+
+Each unknown line names the one file that it is about, by its path in the round: the mark when it is held without a number, the lock when that is busy, or the file that could not be opened, with the cause.
 
 ### The text
 
@@ -110,7 +114,7 @@ Not in this list:
 
 ### Beside Health
 
-`C3` asks for both rules on the same logs, and for a judgement by the roles. A prototype of `Moves` ran beside `round.Moves` of `factory-health` on 3000 random logs that the board accepts, with two product items, one diagnostic and all three round steps, and on the log of a real round of 905 events. Every kind of difference is here:
+`C3` asks for both rules on the same logs, and for a judgement by the roles. A prototype of `Moves` ran beside `round.Moves` of `factory-health` on 3000 random logs that the board accepts, with two product items, one diagnostic and all three round steps, and on the log of a real round of 905 events. The review ran both after every event of 20,000 other random logs, and at 230 points of a real one, and compared the ages too. These differences were seen. Samples do not prove that there is no other kind:
 
 | Only in, or different | What the roles and the guides give | Judgement |
 | --- | --- | --- |
@@ -119,11 +123,13 @@ Not in this list:
 | `pending`: a question that does not block | the same | meant |
 | `pending`: the result of a diagnostic | the orchestrator reports it once and asks keep or drop | meant |
 | `pending`: a finished round step while items or another round step are open | the assistant decides the next round step | meant |
+| two round steps have finished and nothing else is open: `pending` lists both results, Health one move, after the step closed last | the assistant reads both results before it chooses the next step: a failure of the first is not answered by the second | meant |
+| the age of the same move, after an approval or an answer: `pending` counts from the result, Health from that event | the orchestrator has had the item since the result. Health asks since when nothing else holds the item back | meant, `C3` names it |
 | `pending`: a review that ends after the merge request or the merge of its item | a finding goes back through the orchestrator | meant. A review leaves the phase as it is, and Health names no next step for an item that is ready, integrated or delivered |
 | Health: a step still stopped after a merge request or a merge of its item | the orchestrator has decided, by asking for the merge | meant, the merge has a move of its own |
 | Health: a round step still stopped after `delivery.merged` | the assistant closes the round | meant, Out Of Scope and the text name the close |
 
-No difference shows a move that is missing, given to somebody else, or listed after it was done. So nothing goes back to the requirements. On the real log each of the four moves of the two supervisors is one that its role gives it. `references/running.md` tells the reader of both why they differ: Health says what holds the round and who can release it, `pending` what its caller still has to do.
+None of these shows a move that is missing, given to somebody else, or listed after it was done. So nothing goes back to the requirements. A kind that turns up later is judged in the same way, by the roles. On the real log each of the four moves of the two supervisors is one that its role gives it. `references/running.md` tells the reader of both why they differ: Health says what holds the round and who can release it, `pending` what its caller still has to do.
 
 ### Coming back
 
@@ -141,18 +147,26 @@ On a held round `pending` lists no moves. The assistant sends the Resume prompt 
 
 *For a moment* is up to a minute: the caller reads again every 15 seconds. A prompt holds the lock for at most 10 seconds, so two readings in a row prove nothing.
 
-*Unknown for good, the orchestrator.* A sender takes the held mark for a running wait and sends no prompt, and a wait without a reader can take the answer. So the answer may reach neither its prompt nor its inbox:
+*Unknown for good, the orchestrator.* What can still reach it depends on the cause, and it cannot rely on any of it:
+
+- *A held mark without a number.* A sender takes it for a running wait and sends no prompt. A wait without a reader can take the answer.
+- *A lock that stays busy.* An `inbox` whose output nobody reads keeps it, because it prints under the lock. A sender waits 10 seconds and then sends its prompt without the lock, so the answer can arrive. A new wait would hang on the lock.
+- *A file that cannot be opened.* A prompt can arrive.
+
+So the order is one for all three:
 
 1. It ends no process and starts no wait.
-2. It asks once, with `factory ask`, a blocking question to the operator. The question names the mark file, says that nothing will wake this chat, and asks a person to find the process that holds the file. The alert of `ask` is the way to a person.
+2. It asks once, with `factory ask`, a blocking question to the operator. The question quotes the unknown line of `factory pending` as printed, which names the file and the cause, and says that the answer may not reach this chat. It asks a person to look at that file and at what holds it. The orchestrator does not name another file or guess at a process. The text goes into the question file and not into a shell command. The alert of `ask` is the way to a person.
 3. It stays in its turn. Every few minutes it reads `factory pending` and the Decisions of `board/STATUS.md`, and acts on what they show.
 4. It ends its turn only when its wait is known again, or when the answer says that a person takes over and will prompt it with `factory agents send`.
+
+The assistant ends no process and starts no wait either. It tells the operator in the chat, with the same line, and the next message there brings its next turn.
 
 It never asks twice, and nobody repeats a prompt that was not confirmed.
 
 ### Waking
 
-Two facts are kept apart in the texts, because one was seen without the other. A CLI can call its chat again when a background command ends. That starts no new wait: an orchestrator was woken by its wait, ended its turn without the next one, and a step that closed 20 seconds later stayed unread until a person looked. In that state `pending` shows the assistant that no wait of the orchestrator runs, and one new event with its age.
+Two facts are kept apart in the texts, because one was seen without the other. A CLI can call its chat again when a background command ends. That starts no new wait: an orchestrator was woken by its wait, ended its turn without the next one, and a step that closed 20 seconds later stayed unread. The assistant noticed it 8 minutes later and sent the orchestrator one prompt. In that state `pending` shows the assistant that no wait of the orchestrator runs, and one new event with its age.
 
 - *The trial:* run `factory wait --limit 5` in the background, end the turn and write nothing. If the chat goes on by itself, read what that wait printed. If it does not, tell the operator, wait inside the turn with a short limit, and run `factory pending` at the start of each turn.
 - *What was seen:* Claude Code 2.1.357, 2026-12-23. An ordinary `factory wait --limit 3600` of an orchestrator read three events, printed the one that was for it, and ended with exit 0. The chat went on without a message from anyone. The record is kept with the review of this feature. For pi, and for any other CLI, the guide says that waking was not verified.
@@ -183,8 +197,8 @@ The role has 79 lines and `tests/lint.sh` allows 80, so the new line is the last
 1. **One walk that asks the existing rules after each event (chosen).** It gives the settling event at no extra cost.
 2. **A walk with its own memory of steps, questions and merges.** An earlier trial did this. It repeats the rules of `OpenMerges` and of the board, which `C2` forbids.
 3. **The open moves from the final state, and a search for what settled them.** The state does not keep when a step stopped, a decision was taken or a delivery came. It would need the events anyway, and two passes.
-4. **`round.Moves` of Health with a filter.** It answers another question. It lacks the work of a holder, the questions that do not block and the settling events, and eight kinds of answer differ.
-5. **`Store.Lock` for the look.** It makes the folder and the lock file, which `R4.AC4` forbids.
+4. **`round.Moves` of Health with a filter.** It answers another question. It lacks the work of a holder, the questions that do not block and the settling events, and its answers differ as "Beside Health" shows.
+5. **`Store.Lock` for the look,** after a check that both files are there. `Lock` makes a file that is missing. One that is removed between the check and the call would come back, and `R4.AC4` forbids that.
 6. **A repair of `Running` for a mark without a valid number.** It would change the refusal of a second wait, which `factory-wait` fixes.
 
 ## Simplicity And Elegance Review
@@ -200,7 +214,7 @@ The role has 79 lines and `tests/lint.sh` allows 80, so the new line is the last
 - **The walk is quadratic,** because `OpenMerges` reads the events so far. It is asked only after an event of an item, and a question is looked up only after an answer. The prototype took 40 ms on 905 real events, with the reading of the log, and 22 ms on 1500 random ones without it.
 - **A prompt on its way** has no record yet. Its assignment can be listed for some seconds as not confirmed. The text says that it may have arrived, and its age shows that it is new.
 - **A process ID can be reused** after the output. The order says to use only the command just printed. The mark is held at the reading, so the number is that of a live wait.
-- **An assistant that is stopped during its look at the orchestrator's wait** holds that lock until it goes on or ends. The kernel frees it at any death.
+- **An assistant that is stopped during its look at the orchestrator's wait** holds that lock until it goes on or ends, as an `inbox` with blocked output does today. The kernel frees it at any death.
 - **A wait that runs without a reader** cannot be told from a good one. The text says so at each running wait.
 - **A lasting unknown costs the orchestrator its turn.** That is better than an answer that nobody brings. The question gives a person the way to end it.
 - **The list can be long** after a long absence. It is not cut, because a cut list would hide a move. Only the settled events are limited to five.
@@ -211,10 +225,14 @@ The role has 79 lines and `tests/lint.sh` allows 80, so the new line is the last
 Tests run in process on the fixture of `internal/cli`, with its clock and its fake Core, wherever that is enough. Expected owners and settling events are written by hand from the roles and from the table of the requirements, never taken from `Moves`.
 
 - **The table.** One log for each scope and result with its owner, and one for each settling event of each row, read before and after it. Taking away any one condition of the rule has to fail a case.
-- **Beside Health.** The logs of the first five rows of "Beside Health", with a hand-written answer for each of the two commands.
+- **Beside Health.** The logs of the first seven rows of "Beside Health", with a hand-written answer for each of the two commands. Two are small and new: `verify` and `test` both assigned and then both done, where `pending` has two results and Health one move; and an implementation that is done, then an approval some minutes later, where the two ages differ.
 - **The look.** The test stops a reading through the present hook `AfterLock`, then starts a wait, and in a second case lets a running one find an event. For the other order the test holds the lock.
 - **Processes.** The compiled CLI with the fake Core of `internal/herdr/herdrtest`: a wait that is killed with `SIGKILL`, and the documented order in a held round, in one with an old wait, and in one where only the assistant was lost. Each process ends within a limit.
-- **Unknown wait.** Both kinds: a prompt that Core does not confirm, read during it and after it; and a held mark with `0`, with an answer that an old wait has consumed. In the second the answer has to be in the Decisions, no prompt is sent, and `pending` gives no command.
+- **Unknown wait.** In each case `pending` gives no command and names only its own file:
+  - for a moment: a prompt that Core does not confirm, read during it and after it;
+  - for good, a held mark with `0`, with an answer that an old wait has consumed: no prompt is sent, and the answer is in the Decisions;
+  - for good, a lock that stays busy while no mark is held: the answer sends its one prompt after the present limit, and the line names the lock and not the mark;
+  - a mark that cannot be opened, and a lock file that was removed, which is not made again.
 - **Texts.** A test on a round that `init` makes reads the role, the plan, the guide and the skill for the statements of `R3.AC4` to `R3.AC6`, and checks that the role names no command of the assistant alone. Changed copies without one statement have to fail.
 - **Existing contracts.** The tests of `factory-wait`, `factory-status`, `factory-health` and `slim-review` are not edited. The prototype passed all 586 tests of `internal/cli` and those of `cursors`, `wait`, `round`, `status`, `setup`, `board` and `eventlog`.
 
@@ -250,7 +268,7 @@ Mode: review of the drafted design. Language: Go 1.22, standard library, tests w
 
 - G1, `R1.AC5`: controllability. An event that is appended and shown between the reading of the log and that of the cursor depends on timing. Change: none in the design, a platform control. The test gives the function that reads "What was shown" the older events, with the newer log and cursor on disk. Accepted.
 - G2, `R3.AC4`: controllability. No test can make a CLI wake its chat. Change: none. The observation of a supervisor's own chat is a manual record, made already ("Waking"), and the proof covers the texts. Accepted.
-- G3, `R4.AC5`: controllability. The moment of the look depends on timing. Change: `Look` calls the present hook `AfterLock` of `internal/cursors/cursors.go#Store` once it has the lock, as `Lock` does ("The look at a wait"). Accepted.
+- G3, `R4.AC5`: controllability. The moment of the look depends on timing. Change: `Look` reaches the present hook `AfterLock` of `internal/cursors/cursors.go#Store` through the lines that it shares with `Lock` ("The look at a wait"). Accepted.
 
 ## Requirement Coverage
 
