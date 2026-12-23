@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T14:51:35Z
-last_modified: 2026-12-23T15:07:41Z
+last_modified: 2026-12-23T15:13:00Z
 approved_fingerprint: sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509
 source_design_approved_at: 2026-12-23T14:25:26Z
 source_design_fingerprint: sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58
@@ -93,7 +93,7 @@ The approved design holds the table of moves, the look at a wait, the text of th
       expect_output: "--- PASS: TestPendingR2AC4 ("
       covers: ["R1.AC5", "R2.AC1", "R2.AC2", "R2.AC3", "R2.AC4", "NFR2"]
 
-- [ ] 3. Say whether a wait runs, and hold none back
+- [x] 3. Say whether a wait runs, and hold none back
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R4.AC2`, `R4.AC4`, `R4.AC5`, `NFR1`, `C1`, `C2`, `C4`
   - Design: The look at a wait, Failure Modes And Tradeoffs, Verification Plan
   - Add `Look` to `internal/cursors/cursors.go`, with the lines after the lock is taken shared with `Lock`, and the lines on waits to `internal/cli/pending.go`.

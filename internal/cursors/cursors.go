@@ -100,10 +100,40 @@ func (s *Store) Lock(actor string, limit time.Duration, after func(time.Duration
 		f.Close()
 		return nil, fmt.Errorf("cannot lock %s: %w", s.LockFile(actor), err)
 	}
+	return s.locked(actor, f), nil
+}
+
+// locked is the files of an actor once its open lock file is locked.
+func (s *Store) locked(actor string, f *os.File) *Locked {
 	if s.AfterLock != nil {
 		s.AfterLock(actor)
 	}
-	return &Locked{s: s, actor: actor, lock: f}, nil
+	return &Locked{s: s, actor: actor, lock: f}
+}
+
+// Look says whether a wait of the actor runs, as Running does, and makes no
+// file. Without a mark nothing else is opened. It never waits: a lock that
+// another holds is ErrBusy. A lock file that is gone is an error.
+func (s *Store) Look(actor string) (pid int, running bool, err error) {
+	if _, err := os.Stat(s.path(actor, ".wait")); errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	} else if err != nil {
+		return 0, false, err
+	}
+	f, err := os.OpenFile(s.LockFile(actor), os.O_RDWR, 0)
+	if err != nil {
+		return 0, false, err
+	}
+	if err := flock(f, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return 0, false, ErrBusy
+		}
+		return 0, false, fmt.Errorf("cannot lock %s: %w", s.LockFile(actor), err)
+	}
+	l := s.locked(actor, f)
+	defer l.Unlock()
+	return l.Running()
 }
 
 var errLate = errors.New("cursors: the limit passed")

@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/cursors"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
@@ -88,6 +91,7 @@ func pending(c *Context) error {
 	}
 
 	var r report
+	p.waits(&r)
 	switch {
 	case roundpkg.Closed(c.Factory, state):
 		r.add("the round is closed: no move is listed")
@@ -303,26 +307,91 @@ func (p *reading) wroteSince(agent string, assignment board.Event) bool {
 	})
 }
 
-// newForOrchestrator counts the events that the orchestrator has not been
-// shown. It is the first agent of team.tsv with that role, ready or not.
-func (p *reading) newForOrchestrator(r *report) {
+// orchestrator is the first agent of team.tsv with that role, ready or not,
+// and empty when there is none.
+func (p *reading) orchestrator() (string, error) {
 	team, err := p.c.team()
-	if err != nil {
+	for _, m := range team {
+		if m.role == wait.Orchestrator {
+			return m.name, err
+		}
+	}
+	return "", err
+}
+
+const noOrchestrator = "team.tsv has no agent with that role"
+
+// newForOrchestrator counts the events that the orchestrator has not been
+// shown.
+func (p *reading) newForOrchestrator(r *report) {
+	name, err := p.orchestrator()
+	switch {
+	case err != nil:
 		r.add("events new for the orchestrator: unknown, %s", cause("team.tsv", err))
 		return
-	}
-	i := slices.IndexFunc(team, func(m member) bool { return m.role == wait.Orchestrator })
-	if i < 0 {
-		r.add("events new for the orchestrator: team.tsv has no agent with that role")
+	case name == "":
+		r.add("events new for the orchestrator: %s", noOrchestrator)
 		return
 	}
-	fresh, ok := p.fresh(team[i].name, wait.Orchestrator)
+	fresh, ok := p.fresh(name, wait.Orchestrator)
 	switch {
 	case !ok:
 	case len(fresh) == 0:
-		r.add("events new for %s: none", team[i].name)
+		r.add("events new for %s: none", name)
 	default:
-		r.add("events new for %s: %d, the oldest #%d, %s", team[i].name, len(fresh), fresh[0].Seq, p.age(fresh[0]))
+		r.add("events new for %s: %d, the oldest #%d, %s", name, len(fresh), fresh[0].Seq, p.age(fresh[0]))
+	}
+}
+
+// waits says whether a wait of the caller runs, and for the assistant whether
+// one of the orchestrator does. A worker is told nothing of waits.
+func (p *reading) waits(r *report) {
+	switch p.c.actor.role {
+	case wait.Orchestrator:
+		p.wait(r, p.c.actor.name, true)
+	case wait.Assistant:
+		p.wait(r, p.c.actor.name, true)
+		switch name, err := p.orchestrator(); {
+		case err != nil:
+			r.add("wait of the orchestrator: unknown: %s", cause("team.tsv", err))
+		case name == "":
+			r.add("wait of the orchestrator: unknown: %s", noOrchestrator)
+		default:
+			p.wait(r, name, false)
+		}
+	}
+}
+
+// wait adds the line on the wait of an actor. Only the caller is given the
+// command that ends its own, and only when the mark holds a process ID. Each
+// unknown line names the one file that it is about.
+func (p *reading) wait(r *report, actor string, own bool) {
+	store := p.c.store()
+	pid, running, err := store.Look(actor)
+	mark := "state/cursors/" + actor + ".wait"
+	var word *strconv.NumError
+	switch {
+	case errors.Is(err, cursors.ErrBusy):
+		r.add("wait of %s: unknown: another command holds state/cursors/%s.lock, a prompt on its way does so for up to 10 seconds, read again",
+			actor, actor)
+	case errors.As(err, &word) || err == nil && running && pid <= 1:
+		r.add("wait of %s: unknown: %s is held, with no process ID in it", actor, mark)
+	case err != nil:
+		var at *fs.PathError
+		if errors.As(err, &at) {
+			if file, relErr := filepath.Rel(p.c.Factory, at.Path); relErr == nil {
+				err = errors.New(file + ": " + at.Err.Error())
+			}
+		}
+		r.add("wait of %s: unknown: %v", actor, err)
+	case !running:
+		r.add("wait of %s: none runs", actor)
+	default:
+		line := fmt.Sprintf("wait of %s: runs, process %d. This does not show that a chat will be woken.", actor, pid)
+		if own {
+			line += fmt.Sprintf(" To end it without moving its cursor: kill %d.", pid)
+		}
+		r.add("%s", line)
 	}
 }
 

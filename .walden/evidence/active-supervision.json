@@ -121,6 +121,84 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-23T15:07:41Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:55054ee7406ddf7a31cffa02e5c0af866148d0e07d8f6573be05098802988079",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:5aeb0a953bb6b212f8ec7cad5da5b0bfd9ea3cf3314bb8fb8aaddfe905b29a6d"
+      },
+      "requirements_fingerprint": "sha256:986fc4ecaf5076fe6f4d2bd26fe386d3a99cfc6493d0c65826dcf7734df05926",
+      "design_fingerprint": "sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58",
+      "tasks_fingerprint": "sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509",
+      "code_identity": "sha256:5aeb0a953bb6b212f8ec7cad5da5b0bfd9ea3cf3314bb8fb8aaddfe905b29a6d",
+      "tree": {
+        "commit": "3be0d8ec5ec449d910530d584ed35d3f2ea33e97",
+        "paths": {
+          "internal/cli/pending.go": "100644:aa8694be2266996b74113a06d8ae9fe86cb9f36c",
+          "internal/cli/pending_compiled_test.go": "100644:633b257f6fb70c31a8a89ad9f118582aa2ebb93c",
+          "internal/cli/pending_test.go": "100644:ca32961d53de3d8b292af455d39cc076d47e9af0",
+          "internal/cursors/cursors.go": "100644:e40e10165044dd4d0a2e7d853a5d467ad72da6c6",
+          "internal/cursors/look_test.go": "100644:42c82805e10363831aed9e29e23475a1a2bf6807"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:0a50ca076e0d653faa1f813f82eea229ab21e1a36e44b3954682f765775bae36",
+          "C2": "sha256:bc98e1ad09993b569051cf1a6a8a6f792c6af091a35b4302a2566bfab9ba6eb4",
+          "C4": "sha256:a3b05dc186ae7c61c4c638a44dd91635fef43d53e0d8f7222f1c6245c5336533",
+          "NFR1": "sha256:9afee564826f3646c16b05fde76a1d58f693187fb33bc540bc587864ef134b72",
+          "R3.AC1": "sha256:44a02c7c0f4a854b7ace102e70069d653cbf1d5a7d84a214d38a5cb18ea5db11",
+          "R3.AC2": "sha256:630acea618a53c7f935291f83fcd9dbf4dd521db62c3dd3a0d1c52b2910f8fd3",
+          "R3.AC3": "sha256:c69a82a66a7e350bdab9fe8d0e03d5e079005424fedad70aa8a79a4a43488224",
+          "R4.AC2": "sha256:04b770918b99bb7231b0f85dfb9f9bacd96d663dbdb472da22946868f8a99fe2",
+          "R4.AC4": "sha256:e622f86ec62546f39eadcf93f4e20be7b68e2327aebb54f5d73b144d703e9c57",
+          "R4.AC5": "sha256:4c182f4927c5260378597bc3f8d921f5fa98981bff4c2f57f92e96efcd361365"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestPending(Look|R3AC[123]|R4AC2Whole|R4AC[45]|Unknown|NFR1)$' ./internal/cursors ./internal/cli | awk '{print} /^--- PASS: TestPending(Look|R3AC[123]|R4AC2Whole|R4AC[45]|Unknown|NFR1) /{if(!seen[$3]++)n++} END{exit n!=9}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e4e656a857f4a374feba0a5a5cfc9bc6a9cbbf0ab72b4d75f8a6e72f8ab1860f",
+          "duration_ms": 1958
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-v",
+            "-count=1",
+            "-timeout",
+            "240s",
+            "-run",
+            "^TestPendingProcess$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:30fb05c64acc0cdf95fefa7a073b4636133cbc89db4fc37d410d0c1b6bd7a85c",
+          "duration_ms": 5205
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T15:13:00Z"
     }
   }
 }

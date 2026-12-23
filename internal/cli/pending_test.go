@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -103,6 +105,14 @@ func (f *fixture) pending(pane string) string {
 	return r.stdout
 }
 
+// moveLines is an answer without its lines on waits.
+func moveLines(out string) string {
+	for strings.HasPrefix(out, "wait of ") {
+		_, out, _ = strings.Cut(out, "\n")
+	}
+	return out
+}
+
 // section is the lines under the header that starts with a title, up to the
 // next line that is not indented.
 func section(out, title string) []string {
@@ -176,7 +186,7 @@ func TestPendingR1AC1(t *testing.T) {
 		}
 		f.wantOpen(noPane, first, second)
 		f.wantOpen(pOrch)
-		if out := f.pending(pOrch); !strings.HasPrefix(out, "no open move found\n") {
+		if out := f.pending(pOrch); !strings.HasPrefix(moveLines(out), "no open move found\n") {
 			t.Errorf("with no move:\n%s", out)
 		}
 	})
@@ -236,7 +246,7 @@ func TestPendingR1AC2(t *testing.T) {
 		f.wantOpen(noPane, review)
 		f.give(6, "", "wf-reviewer", "integration")
 		f.wantOpen(noPane)
-		if out := f.pending(noPane); !strings.HasPrefix(out, "no open move found\n") {
+		if out := f.pending(noPane); !strings.HasPrefix(moveLines(out), "no open move found\n") {
 			t.Errorf("after the new assignment:\n%s", out)
 		}
 	})
@@ -551,7 +561,7 @@ func TestPendingR4AC1(t *testing.T) {
 	})
 	t.Run("no event", func(t *testing.T) {
 		f := newFixture(t)
-		if out := f.pending(noPane); !strings.HasPrefix(out, "no open move found\n") {
+		if out := f.pending(noPane); !strings.HasPrefix(moveLines(out), "no open move found\n") {
 			t.Errorf("%q", out)
 		}
 	})
@@ -741,7 +751,7 @@ func TestPendingR4AC6(t *testing.T) {
 		f.addItem("E", "", "item-e", "walden-factory")
 		for _, pane := range []string{noPane, pOrch, pImpl} {
 			f.wantOpen(pane)
-			if out := f.pending(pane); !strings.HasPrefix(out, "no open move found\n") {
+			if out := f.pending(pane); !strings.HasPrefix(moveLines(out), "no open move found\n") {
 				t.Errorf("for %q:\n%s", pane, out)
 			}
 		}
@@ -1135,5 +1145,456 @@ func TestPendingNFR2(t *testing.T) {
 	// inbox prints what it printed before.
 	if out := f.ok(noPane, "inbox").stdout; !strings.Contains(out, "    "+hostile+"\n") {
 		t.Errorf("inbox: %q", out)
+	}
+}
+
+// mark writes the wait mark of an actor beside its lock file. A held one is
+// that of a process that lives, as far as a look can tell.
+func (f *fixture) mark(actor, content string, held bool) (release func()) {
+	f.t.Helper()
+	f.write(f.lockFile(actor), "")
+	path := f.at("state", "cursors", actor+".wait")
+	f.write(path, content)
+	if !held {
+		return func() {}
+	}
+	return hold(f.t, path)
+}
+
+// waitsOf are the lines on waits.
+func waitsOf(out string) []string {
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "wait of ") {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+const (
+	sentence = " This does not show that a chat will be woken."
+	noOrch   = "wait of " + orch + ": none runs"
+)
+
+func runsLine(actor, pid string) string {
+	return "wait of " + actor + ": runs, process " + pid + "." + sentence
+}
+
+func TestPendingR3AC1(t *testing.T) {
+	const (
+		kill    = " To end it without moving its cursor: kill 4242."
+		noID    = "wait of assistant: unknown: state/cursors/assistant.wait is held, with no process ID in it"
+		busy    = "wait of assistant: unknown: another command holds state/cursors/assistant.lock, a prompt on its way does so for up to 10 seconds, read again"
+		unknown = "wait of assistant: unknown: state/cursors/assistant."
+	)
+	held := func(content string) func(f *fixture) {
+		return func(f *fixture) { f.mark("assistant", content, true) }
+	}
+	closed := func(name string) func(f *fixture) {
+		return func(f *fixture) {
+			f.mark("assistant", "4242\n", false)
+			if err := os.Chmod(f.at("state", "cursors", name), 0); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+	}
+	cases := []struct {
+		name  string
+		setup func(f *fixture)
+		want  string
+		root  bool // root reads the file all the same
+	}{
+		{"no mark", func(*fixture) {}, "wait of assistant: none runs", false},
+		{"a mark of a wait that ended", func(f *fixture) { f.mark("assistant", "4242\n", false) },
+			"wait of assistant: none runs", false},
+		{"a free mark with 0", func(f *fixture) { f.mark("assistant", "0\n", false) },
+			"wait of assistant: none runs", false},
+		{"a held mark", held("4242\n"), runsLine("assistant", "4242") + kill, false},
+		{"held 0", held("0\n"), noID, false},
+		{"held -1", held("-1\n"), noID, false},
+		{"held 1", held("1\n"), noID, false},
+		{"held word", held("word\n"), noID, false},
+		{"held nothing", held(""), noID, false},
+		{"the lock is busy", func(f *fixture) {
+			f.mark("assistant", "4242\n", true)
+			hold(f.t, f.lockFile("assistant"))
+		}, busy, false},
+		{"the lock was removed", func(f *fixture) {
+			f.mark("assistant", "4242\n", true)
+			if err := os.Remove(f.lockFile("assistant")); err != nil {
+				f.t.Fatal(err)
+			}
+		}, unknown + "lock: no such file or directory", false},
+		{"the mark cannot be read", closed("assistant.wait"), unknown + "wait: permission denied", true},
+		{"the lock cannot be opened", closed("assistant.lock"), unknown + "lock: permission denied", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.root && os.Geteuid() == 0 {
+				t.Log("not run as root: a file without permission is still read")
+				return
+			}
+			f := pendingRound(t)
+			c.setup(f)
+			out := f.pending(noPane)
+			wantLines(t, waitsOf(out), c.want, noOrch)
+			if got := strings.Count(out, "kill "); got != strings.Count(c.want, "kill ") {
+				t.Errorf("%d commands:\n%s", got, out)
+			}
+		})
+	}
+	t.Run("the orchestrator has the command for its own", func(t *testing.T) {
+		f := pendingRound(t)
+		f.mark(orch, "4242\n", true)
+		wantLines(t, waitsOf(f.pending(pOrch)), runsLine(orch, "4242")+kill)
+	})
+}
+
+func TestPendingR3AC2(t *testing.T) {
+	f := pendingRound(t)
+	f.mark(orch, "777\n", true)
+	out := f.pending(noPane)
+	wantLines(t, waitsOf(out), "wait of assistant: none runs", runsLine(orch, "777"))
+	if strings.Contains(out, "kill ") {
+		t.Errorf("a command for the wait of another:\n%s", out)
+	}
+	f.mark("assistant", "888\n", true)
+	if out := f.pending(pOrch); strings.Contains(out, "888") || strings.Contains(out, "wait of assistant") {
+		t.Errorf("the orchestrator is told of the assistant:\n%s", out)
+	}
+	for _, pane := range []string{pSpec, pImpl} {
+		if out := f.pending(pane); strings.Contains(out, "wait of ") {
+			t.Errorf("a worker is told of waits:\n%s", out)
+		}
+	}
+	// Without an orchestrator, or a roster that can be read, the line says so.
+	f.write(f.at("team.tsv"), "wf-spec\tspec\tclaude\tnone\t-\n")
+	wantLines(t, waitsOf(f.pending(noPane))[1:],
+		"wait of the orchestrator: unknown: team.tsv has no agent with that role")
+}
+
+func TestPendingR3AC3(t *testing.T) {
+	f := pendingRound(t)
+	// A wait that goes on without a reader prints a closed step to nobody.
+	running := f.start(pOrch, "--limit", "600")
+	f.event(1, orch, "item.assigned", "A", map[string]any{"to": "wf-spec", "step": "design"})
+	pid := strconv.Itoa(os.Getpid())
+	for pane, want := range map[string]string{noPane: runsLine(orch, pid),
+		pOrch: runsLine(orch, pid) + " To end it without moving its cursor: kill " + pid + "."} {
+		out := f.pending(pane)
+		if !slices.Contains(waitsOf(out), want) {
+			t.Errorf("for %q, no %q:\n%s", pane, want, out)
+		}
+		for _, word := range []string{"watching", "watches", "will be called", "somebody"} {
+			if strings.Contains(out, word) {
+				t.Errorf("for %q the text says %q:\n%s", pane, word, out)
+			}
+		}
+		if strings.Count(out, "runs, process") != strings.Count(out, sentence) {
+			t.Errorf("for %q a running wait without the sentence:\n%s", pane, out)
+		}
+	}
+	running.goesOn()
+}
+
+func TestPendingR4AC2Whole(t *testing.T) {
+	for _, how := range []string{"held", "closed"} {
+		t.Run(how, func(t *testing.T) {
+			f := pendingRound(t)
+			f.give(1, "A", "wf-spec", "design")
+			f.give(2, "B", "wf-implementer", "design")
+			f.close(3, "wf-implementer", "B", "design", "done")
+			f.question(4, "", "assistant", false, "Go on?")
+			f.mark(orch, "777\n", true)
+			before := f.pending(noPane)
+			for _, part := range []string{"== Open for assistant", "== Hand-offs", "events new for " + orch + ": "} {
+				if !strings.Contains(before, part) {
+					t.Fatalf("no %q to hide:\n%s", part, before)
+				}
+			}
+			typ := "round.hold"
+			if how == "closed" {
+				typ = "round.closed"
+			}
+			f.event(5, "assistant", typ, "", map[string]any{})
+			wantLines(t, strings.Split(strings.TrimSuffix(f.pending(noPane), "\n"), "\n"),
+				"wait of assistant: none runs", runsLine(orch, "777"),
+				map[string]string{"held": "the round is held: no move is listed until it resumes",
+					"closed": "the round is closed: no move is listed"}[how])
+		})
+	}
+}
+
+func TestPendingR4AC4(t *testing.T) {
+	// full is a round with something to show in every part.
+	full := func(t *testing.T) *fixture {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")                 // 4: a hand-off
+		f.give(2, "B", "wf-implementer", "design")          // 5: settled
+		f.close(3, "wf-implementer", "B", "design", "done") // 6: open for the orchestrator
+		f.question(4, "", "assistant", false, "Go on?")     // 7: open for the assistant
+		f.setCursor("wf-tester", "word\n")
+		return f
+	}
+	states := map[string]func(f *fixture){
+		"no state/cursors": func(f *fixture) {
+			if err := os.RemoveAll(f.at("state", "cursors")); err != nil {
+				f.t.Fatal(err)
+			}
+		},
+		"a lock file removed": func(f *fixture) {
+			f.mark("assistant", "4242\n", false)
+			if err := os.Remove(f.lockFile("assistant")); err != nil {
+				f.t.Fatal(err)
+			}
+		},
+		"a held mark": func(f *fixture) { f.mark(orch, "4242\n", true) },
+	}
+	for name, setup := range states {
+		t.Run(name, func(t *testing.T) {
+			f := full(t)
+			setup(f)
+			age(t, f.dir)
+			before := snapshot(t, f.dir)
+			f.herdr.ResetCalls()
+			for range 2 {
+				for _, pane := range []string{noPane, pOrch, pSpec, pImpl} {
+					f.pending(pane)
+				}
+			}
+			if after := snapshot(t, f.dir); after != before {
+				t.Errorf("the factory folder changed:\n%s\nbefore:\n%s", after, before)
+			}
+			for _, call := range f.herdr.Calls() {
+				if call.Method == "terminal.send" || call.Method == "terminal.run" || call.Method == "terminal.kill" {
+					t.Errorf("an input to Core: %+v", call)
+				}
+			}
+			// The next inbox prints what the test wrote out: the step closed
+			// for the orchestrator, the question for the assistant, and the
+			// assignment for its holder.
+			for pane, want := range map[string][]int64{pOrch: {6}, noPane: {7}, pSpec: {4}} {
+				if got := printed(f.ok(pane, "inbox").stdout); !slices.Equal(got, want) {
+					t.Errorf("inbox of %q: %v, want %v", pane, got, want)
+				}
+			}
+		})
+	}
+}
+
+// stopped holds the next call that takes the lock of an actor, once armed, and
+// tells of a call that waits for it.
+type stopped struct {
+	armed       atomic.Bool
+	at, waiting chan struct{}
+	release     chan struct{}
+	released    sync.Once
+}
+
+func stopAt(f *fixture, actor string) *stopped {
+	s := &stopped{at: make(chan struct{}), waiting: make(chan struct{}, 1), release: make(chan struct{})}
+	f.lockHooks = LockHooks{
+		BeforeLock: func(got string) {
+			if got == actor {
+				select {
+				case s.waiting <- struct{}{}:
+				default:
+				}
+			}
+		},
+		AfterLock: func(got string) {
+			if got == actor && s.armed.CompareAndSwap(true, false) {
+				close(s.at)
+				<-s.release
+			}
+		},
+	}
+	f.t.Cleanup(s.goOn)
+	return s
+}
+
+func (s *stopped) goOn() { s.released.Do(func() { close(s.release) }) }
+
+func (s *stopped) await(t *testing.T, what string, c chan struct{}) {
+	t.Helper()
+	select {
+	case <-c:
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatalf("waited in vain for %s", what)
+	}
+}
+
+func TestPendingR4AC5(t *testing.T) {
+	// once checks that a wait ended with the event, shown once.
+	once := func(t *testing.T, r result, seq int64) {
+		t.Helper()
+		if r.code != 0 || !slices.Equal(printed(r.stdout), []int64{seq}) || r.stderr != "" {
+			t.Errorf("the wait: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+		}
+	}
+	t.Run("a wait that starts during a look", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		f.mark(orch, "4242\n", false) // of a wait that ended
+		s := stopAt(f, orch)
+		s.armed.Store(true)
+		reading := f.launch(pOrch, "pending")
+		s.await(t, "the look", s.at)
+		done := f.close(2, "wf-spec", "A", "design", "done")
+		other := f.start(pImpl, "--limit", "600")
+		starting := f.launch(pOrch, "wait", "--limit", "600")
+		s.await(t, "the wait to wait for the lock", s.waiting)
+		other.goesOn()
+		starting.goesOn()
+		s.goOn()
+		if r := reading.result(); r.code != 0 || !strings.Contains(r.stdout, "wait of "+orch+": none runs") {
+			t.Errorf("the reading: %+v", r)
+		}
+		once(t, starting.result(), done)
+	})
+	t.Run("a wait that runs and has an event to print", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		s := stopAt(f, orch)
+		running := f.start(pOrch, "--limit", "600")
+		other := f.start(pImpl, "--limit", "600")
+		s.armed.Store(true)
+		reading := f.launch(pOrch, "pending")
+		s.await(t, "the look", s.at)
+		done := f.close(2, "wf-spec", "A", "design", "done")
+		f.clock.Advance(tick)
+		s.await(t, "the wait to wait for the lock", s.waiting)
+		running.goesOn()
+		other.goesOn()
+		s.goOn()
+		if r := reading.result(); r.code != 0 || !strings.Contains(r.stdout, "runs, process "+strconv.Itoa(os.Getpid())) {
+			t.Errorf("the reading: %+v", r)
+		}
+		once(t, running.result(), done)
+	})
+	t.Run("the lock is held by a wait", func(t *testing.T) {
+		f := pendingRound(t)
+		f.mark(orch, "4242\n", false)
+		release := hold(t, f.lockFile(orch))
+		other := f.start(pImpl, "--limit", "600")
+		wantLines(t, waitsOf(f.pending(pOrch)),
+			"wait of "+orch+": unknown: another command holds state/cursors/"+orch+
+				".lock, a prompt on its way does so for up to 10 seconds, read again")
+		other.goesOn()
+		release()
+	})
+}
+
+func TestPendingUnknown(t *testing.T) {
+	const (
+		busy = "wait of " + orch + ": unknown: another command holds state/cursors/" + orch +
+			".lock, a prompt on its way does so for up to 10 seconds, read again"
+		noID = "wait of " + orch + ": unknown: state/cursors/" + orch + ".wait is held, with no process ID in it"
+	)
+	// asked is a round in which the orchestrator asked the assistant.
+	asked := func(t *testing.T) *fixture {
+		f := pendingRound(t)
+		f.question(1, "A", "assistant", true, "Go on?")
+		return f
+	}
+	answer := []string{"answer", "1", "--text", "Ship it", "--by", "operator"}
+	sends := func(f *fixture) int {
+		n := 0
+		for _, call := range f.herdr.Calls() {
+			if call.Method == "terminal.send" {
+				n++
+			}
+		}
+		return n
+	}
+	// read is what the orchestrator and the assistant read of its wait.
+	read := func(t *testing.T, f *fixture, want string) {
+		t.Helper()
+		for _, pane := range []string{pOrch, noPane} {
+			out := f.pending(pane)
+			if !slices.Contains(waitsOf(out), want) || strings.Contains(out, "kill ") {
+				t.Errorf("for %q, want %q and no command:\n%s", pane, want, out)
+			}
+		}
+	}
+
+	t.Run("for a moment", func(t *testing.T) {
+		f := asked(t)
+		f.mark(orch, "4242\n", false)
+		at, release := make(chan struct{}), make(chan struct{})
+		var released sync.Once
+		goOn := func() { released.Do(func() { close(release) }) }
+		f.herdr.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == "terminal.send" {
+				close(at)
+				<-release
+				return errors.New("not sent")
+			}
+			return nil
+		}
+		answering := f.launch(noPane, answer...)
+		t.Cleanup(goOn)
+		select {
+		case <-at:
+		case <-time.After(5 * time.Second): // clock-bound
+			t.Fatalf("no prompt:\n%s%s", answering.stdout, answering.stderr)
+		}
+		read(t, f, busy)
+		goOn()
+		if r := answering.result(); r.code != 0 {
+			t.Fatalf("%+v", r)
+		}
+		read(t, f, noOrch)
+	})
+	t.Run("for good, a mark held with 0", func(t *testing.T) {
+		f := asked(t)
+		f.mark(orch, "0\n", true)
+		f.ok(noPane, answer...)
+		if n := sends(f); n != 0 {
+			t.Errorf("%d prompts to a wait that seems to run", n)
+		}
+		if board := f.bytesOf(f.at("board", "STATUS.md")); !strings.Contains(board, "Ship it") {
+			t.Errorf("the answer is not in the Decisions:\n%s", board)
+		}
+		read(t, f, noID)
+	})
+	t.Run("a lock that stays busy", func(t *testing.T) {
+		f := asked(t)
+		f.mark(orch, "4242\n", false)
+		release := hold(t, f.lockFile(orch))
+		before := f.clock.Count(cursorLimit)
+		answering := f.launch(noPane, answer...)
+		until(t, "the prompt to wait for the lock", func() bool { return f.clock.Count(cursorLimit) > before })
+		f.clock.Advance(cursorLimit)
+		if r := answering.result(); r.code != 0 {
+			t.Fatalf("%+v", r)
+		}
+		if n := sends(f); n != 1 {
+			t.Errorf("%d prompts, want one after the limit", n)
+		}
+		read(t, f, busy)
+		release()
+	})
+}
+
+func TestPendingNFR1(t *testing.T) {
+	f := pendingRound(t)
+	f.path = t.TempDir() // no program can be found
+	calls := func(pane, command string) []string {
+		f.herdr.ResetCalls()
+		f.ok(pane, command)
+		methods := []string{}
+		for _, call := range f.herdr.Calls() {
+			methods = append(methods, call.Method)
+		}
+		return methods
+	}
+	inbox, got := calls(pSpec, "inbox"), calls(pSpec, "pending")
+	if len(inbox) != 2 || !slices.Equal(inbox, got) || got[1] != "terminal.get" {
+		t.Errorf("a worker: inbox %q, pending %q", inbox, got)
+	}
+	if got := calls(noPane, "pending"); len(got) != 0 {
+		t.Errorf("the assistant outside Core: %q", got)
 	}
 }
