@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T03:30:32Z
+last_modified: 2026-12-23T03:33:57Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -202,7 +202,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversReturnToWork ("
       covers: ["R1.AC9", "R1.AC17"]
 
-- [ ] 14. Keep the selection of the Core on this machine
+- [x] 14. Keep the selection of the Core on this machine
   - Requirements: `R1.AC18`, `NFR1`
   - Design: Architecture (Commands for a person), Failure Modes And Tradeoffs, Verification Plan (`V8`)
   - Notes: Compiled program and a mock collector on loopback, once with `metadata` and once with `full`. The synthetic plan of the round names that collector and the capture setting as the operator's choice, in the form of the template, so the check stays valid when a start or a send asks for an explicit yes. Each value of the selection has its own marker. The factory folder lies outside the marked folders. The round goes through a keep, a loss, a replacement, an unverified worker, a removal, a request for an observer, and a blocking question with its alert. It writes a synthetic session whose tool results are the real outputs of the factory commands of this round, because that is what `full` exports. First prove that the search works: the markers are found in the files for a person, and a control marker put in a tool result is found in the `full` export and not in the `metadata` one. Then search for each marker in every standard output and error, `status`, the page, the waits, `serve`, the event log, the boards, the alerts, the notification log, the spool and each request that the collector received: none. A missing source of this list fails the check.

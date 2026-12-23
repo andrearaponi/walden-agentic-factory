@@ -381,6 +381,56 @@
       "result": "passed",
       "verified_at": "2026-12-23T03:30:32Z"
     },
+    "14": {
+      "task_fingerprint": "sha256:5d04b6ca286a1813b71b57dd7dfc4eded5e2b769b631e8d0b4c212af1f915207",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:6ad4548f91bce775a8c2a95262344b2c68d8cda625da673a48c2ea9d2209c33b"
+      },
+      "requirements_fingerprint": "sha256:9c4d689acaa9c2b8cd7d4d6fd5c174bd0d9fdaa3e2f1c98503bc260ea7525985",
+      "design_fingerprint": "sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90",
+      "tasks_fingerprint": "sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865",
+      "code_identity": "sha256:6ad4548f91bce775a8c2a95262344b2c68d8cda625da673a48c2ea9d2209c33b",
+      "tree": {
+        "commit": "89f6d72ea7c4df32c92674e5d1581348a07250c7",
+        "paths": {
+          "internal/cli/observers_privacy_test.go": "100644:316eeab9a206158a56a9f1c4ceaa835e4ff59dd5",
+          "internal/herdr/herdrtest/standin.py": "100644:403f87a49b044f75beac34be7725c1b920e04eb9"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "NFR1": "sha256:06dabc3e84f7caa1728c2ba0032fc248c940d09481e6614c31954e8ffd69ae9d",
+          "R1.AC18": "sha256:24bef54722f50242c1e1fe3ca90a4a2de577a5236f6f3a0d47a4efe815c4f055"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObserversPrivacy$' ./internal/cli | awk '{print} /^--- PASS: TestObserversPrivacy /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f3018e0f760a232e964ceeda82fa5e00534f88b093f60f9b82d57e72d8b505c5",
+          "duration_ms": 8916
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T03:33:57Z"
+    },
     "2": {
       "task_fingerprint": "sha256:39cf34c6e5b23b496e641cfcb90124e413f75c29206836b0d83ae15b80b5d1a5",
       "task_fingerprint_scheme": "walden/task-definition/v2",

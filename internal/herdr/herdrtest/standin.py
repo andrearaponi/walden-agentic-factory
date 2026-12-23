@@ -3,8 +3,9 @@
 
 It picks a fake from the variables that select a Core as they reach it, logs
 every command and every request, and carries out the steps of a person. It
-also does what a window and an agent do to a terminal (keep, report), and it
-loses the reply of one send while the file drop-send is beside it.
+also does what a window, an agent and Core do to a terminal (keep, report,
+record), and it loses the reply of one send while the file drop-send is beside
+it.
 """
 import fcntl
 import json
@@ -82,7 +83,8 @@ def change(address, kind, data, fields):
             sys.exit('hc: not_found')
         terminal.update(fields)
         state['seq'] += 1
-        event = dict(seq=state['seq'], terminal=address, type=kind, data=data)
+        # Without data the event carries the whole record.
+        event = dict(seq=state['seq'], terminal=address, type=kind, data=data or terminal)
         with (STATE / 'events.jsonl').open('a') as out:
             out.write(json.dumps(dict(labels=terminal['labels'], event=event)) + '\n')
         (STATE / 'state.json').write_text(json.dumps(state))
@@ -99,6 +101,8 @@ def main():
         return change(args[1], 'keep', dict(keep=False), dict(keep=False))
     if len(args) == 2 and args[0] == 'keep':
         return change(args[1], 'keep', dict(keep=True), dict(keep=True))
+    if len(args) == 3 and args[0] == 'record':
+        return change(args[1], 'created', None, json.loads(args[2]))
     if len(args) == 3 and args[0] == 'report':
         data = dict(status=dict(state=args[2]), records={}, reported=True, status_ms=time.time_ns() // 1_000_000)
         return change(args[1], 'status', data, data)
