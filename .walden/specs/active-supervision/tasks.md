@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T14:51:35Z
-last_modified: 2026-12-23T15:04:01Z
+last_modified: 2026-12-23T15:07:41Z
 approved_fingerprint: sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509
 source_design_approved_at: 2026-12-23T14:25:26Z
 source_design_fingerprint: sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58
@@ -77,7 +77,7 @@ The approved design holds the table of moves, the look at a wait, the text of th
       expect_output: "--- PASS: TestPendingBeside ("
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R1.AC4", "R4.AC1", "R4.AC2", "R4.AC3", "R4.AC6"]
 
-- [ ] 2. Show what was settled before it was seen, and hand-offs with no sign of arrival
+- [x] 2. Show what was settled before it was seen, and hand-offs with no sign of arrival
   - Requirements: `R1.AC5`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `NFR2`, `C1`, `C2`
   - Design: What was shown, The text
   - Add `PeekPrompted` to `internal/cursors/cursors.go`, and to `internal/cli/pending.go` the settled events, the hand-offs, the events new for the orchestrator, and the lines on what is unknown.

@@ -11,13 +11,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 )
 
 // minute is a time of the round of these tests, so many minutes after 12:00.
@@ -738,7 +741,7 @@ func TestPendingR4AC6(t *testing.T) {
 		f.addItem("E", "", "item-e", "walden-factory")
 		for _, pane := range []string{noPane, pOrch, pImpl} {
 			f.wantOpen(pane)
-			if out := f.pending(pane); !strings.HasPrefix(out, "no open move found\nNot in this list:\n") {
+			if out := f.pending(pane); !strings.HasPrefix(out, "no open move found\n") {
 				t.Errorf("for %q:\n%s", pane, out)
 			}
 		}
@@ -782,5 +785,355 @@ func (f *fixture) approved(m int, item, phase string, ref int64) {
 	e := board.Event{Actor: "assistant", Type: "approval", Item: &item, Ref: &ref, Data: data}
 	if _, err := log.Append(e, nil); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+// shownFixture is a round in which wf-spec was given a step of A that was then
+// given to another agent, who closed it.
+func shownFixture(t *testing.T) (f *fixture, first, again, done int64) {
+	f = pendingRound(t)
+	first = f.give(1, "A", "wf-spec", "design")
+	again = f.give(5, "A", "wf-implementer", "design")
+	done = f.close(6, "wf-implementer", "A", "design", "done")
+	return f, first, again, done
+}
+
+func TestPendingR1AC5(t *testing.T) {
+	const title = "== Settled before you saw them"
+	num := func(seq int64) string { return strconv.FormatInt(seq, 10) }
+
+	t.Run("an assignment given to another", func(t *testing.T) {
+		f, first, again, done := shownFixture(t)
+		out := f.pending(pSpec)
+		f.wantOpen(pSpec)
+		wantLines(t, section(out, title),
+			"  #"+num(first)+" 12:01 wf-orchestrator item.assigned A design to wf-spec",
+			"    settled by #"+num(again)+" 12:05 wf-orchestrator item.assigned A design to wf-implementer")
+		second := f.pending(pImpl)
+		f.wantOpen(pImpl)
+		wantLines(t, section(second, title),
+			"  #"+num(again)+" 12:05 wf-orchestrator item.assigned A design to wf-implementer",
+			"    settled by #"+num(done)+" 12:06 wf-implementer step.done A design")
+		f.ok(pSpec, "inbox")
+		if out := f.pending(pSpec); strings.Contains(out, title) {
+			t.Errorf("after an inbox:\n%s", out)
+		}
+	})
+	t.Run("more than five", func(t *testing.T) {
+		for _, n := range []int{5, 7} {
+			f := pendingRound(t)
+			for i := range n + 1 {
+				f.give(2*i+1, "A", "wf-spec", "design")
+				f.close(2*i+2, "wf-spec", "A", "design", "done")
+			}
+			out := f.pending(pOrch)
+			// The last result is open; each of the n before it was settled by the
+			// assignment that followed.
+			results := []int64{}
+			for _, e := range f.events() {
+				if e.Type == "step.done" {
+					results = append(results, e.Seq)
+				}
+			}
+			past := results[:n]
+			note := "  2 others, older than these, are not listed"
+			if len(past) <= 5 {
+				if strings.Contains(out, "older than these") {
+					t.Errorf("%d settled:\n%s", len(past), out)
+				}
+			} else {
+				past = past[len(past)-5:]
+				if !strings.Contains(out, note+"\n") {
+					t.Errorf("%d settled, no %q:\n%s", n, note, out)
+				}
+			}
+			if got := seqsUnder(out, title); !slices.Equal(got, past) {
+				t.Errorf("%d steps: listed %v, want %v\n%s", n, got, past, out)
+			}
+		}
+	})
+	t.Run("a cursor ahead of the events in memory", func(t *testing.T) {
+		f, first, _, _ := shownFixture(t)
+		older := f.events()
+		f.note()
+		f.setCursor("wf-spec", strconv.FormatInt(f.seq(), 10)+"\n")
+		p := &reading{c: &Context{Factory: f.dir}, events: older}
+		fresh, ok := p.fresh("wf-spec", "spec")
+		if !ok || len(fresh) != 0 || len(p.unknown) != 0 || has(fresh, first) {
+			t.Errorf("fresh %v, known %v, unknown %v", fresh, ok, p.unknown)
+		}
+		f.setCursor("wf-spec", strconv.FormatInt(f.seq()+1, 10)+"\n")
+		p = &reading{c: &Context{Factory: f.dir}, events: older}
+		if _, ok := p.fresh("wf-spec", "spec"); ok || !slices.Equal(p.unknown, []string{"wf-spec"}) {
+			t.Errorf("past the log: known %v, unknown %v", ok, p.unknown)
+		}
+	})
+}
+
+const handOffTitle = "== Hand-offs with no confirmed arrival"
+
+// refusedPrompt is a round in which Core did not take the prompt for the assignment
+// of a step of A to wf-spec.
+func refusedPrompt(t *testing.T) (*fixture, int64) {
+	f := pendingRound(t)
+	f.worktree("walden-factory", "event-log")
+	f.herdr.Before = func(_ context.Context, q herdrtest.Request) error {
+		if q.Method == "terminal.send" {
+			return errors.New("not sent")
+		}
+		return nil
+	}
+	f.ok(pOrch, "assign", "A", "--to", "wf-spec", "--step", "design")
+	f.herdr.Before = nil
+	if f.record("wf-spec") != "(no file)" {
+		t.Fatalf("the refused prompt is recorded: %q", f.record("wf-spec"))
+	}
+	return f, f.seq()
+}
+
+func TestPendingR2AC1(t *testing.T) {
+	t.Run("a prompt that Core refused", func(t *testing.T) {
+		f, assigned := refusedPrompt(t)
+		for _, pane := range []string{noPane, pOrch} {
+			if got := seqsUnder(f.pending(pane), handOffTitle); !slices.Equal(got, []int64{assigned}) {
+				t.Errorf("for %q: %v, want %v\n%s", pane, got, assigned, f.pending(pane))
+			}
+		}
+		for _, pane := range []string{pSpec, pImpl} {
+			if out := f.pending(pane); strings.Contains(out, "Hand-offs") {
+				t.Errorf("a worker gets the list:\n%s", out)
+			}
+		}
+		f.ok(pSpec, "inbox")
+		if out := f.pending(noPane); strings.Contains(out, "Hand-offs") {
+			t.Errorf("after an inbox of the holder:\n%s", out)
+		}
+	})
+	t.Run("an event of the holder in the scope", func(t *testing.T) {
+		f := pendingRound(t)
+		assigned := f.give(1, "A", "wf-spec", "design")
+		f.event(2, "wf-spec", "note", "B", map[string]any{})
+		f.event(3, "wf-implementer", "note", "A", map[string]any{})
+		if got := seqsUnder(f.pending(noPane), handOffTitle); !slices.Equal(got, []int64{assigned}) {
+			t.Fatalf("after notes of others and elsewhere: %v", got)
+		}
+		f.event(4, "wf-spec", "note", "A", map[string]any{})
+		if out := f.pending(noPane); strings.Contains(out, "Hand-offs") {
+			t.Errorf("after a note of the holder:\n%s", out)
+		}
+	})
+	t.Run("delivered, and assigned to oneself", func(t *testing.T) {
+		f := pendingRound(t)
+		f.worktree("walden-factory", "event-log")
+		f.ok(pOrch, "assign", "A", "--to", "wf-spec", "--step", "design")
+		f.event(2, "wf-implementer", "item.assigned", "B", map[string]any{"to": "wf-implementer", "step": "design"})
+		for _, pane := range []string{noPane, pOrch} {
+			if out := f.pending(pane); strings.Contains(out, "Hand-offs") {
+				t.Errorf("for %q:\n%s", pane, out)
+			}
+		}
+	})
+	// The prompt record is read before the cursor. A pipe in place of the
+	// record holds the reading there while the test moves the cursor.
+	t.Run("the order of the two readings", func(t *testing.T) {
+		f := pendingRound(t)
+		assigned := f.give(1, "A", "wf-spec", "design")
+		if got := seqsUnder(f.pending(noPane), handOffTitle); !slices.Equal(got, []int64{assigned}) {
+			t.Fatalf("before: %v", got)
+		}
+		if err := os.MkdirAll(f.at("state", "cursors"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		pipe := f.at("state", "cursors", "wf-spec.prompted")
+		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		call := f.launch(noPane, "pending")
+		var writer *os.File
+		open := func() bool {
+			var err error
+			writer, err = os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err != nil && !errors.Is(err, syscall.ENXIO) {
+				t.Fatal(err)
+			}
+			return err == nil
+		}
+		// A test that fails lets a reading that still waits go on.
+		t.Cleanup(func() {
+			if writer == nil {
+				open()
+			}
+			if writer != nil {
+				writer.Close()
+			}
+		})
+		until(t, "the reading of the prompt record", func() bool { return call.ended() || open() })
+		if call.ended() {
+			t.Fatalf("pending did not read the record:\n%s%s", call.stdout, call.stderr)
+		}
+		f.setCursor("wf-spec", strconv.FormatInt(assigned, 10)+"\n")
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		writer = nil
+		r := call.result()
+		if r.code != 0 || strings.Contains(r.stdout, "Hand-offs") {
+			t.Errorf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
+		}
+	})
+}
+
+func TestPendingR2AC2(t *testing.T) {
+	f, assigned := refusedPrompt(t)
+	f.clock.Advance(17 * time.Minute) // clock-bound
+	for _, pane := range []string{noPane, pOrch} {
+		out := f.pending(pane)
+		// The command recorded the assignment at the time of the clock.
+		wantLines(t, section(out, handOffTitle),
+			"  #"+strconv.FormatInt(assigned, 10)+" 13:00 wf-orchestrator item.assigned A design to wf-spec",
+			"    17 min. The text may have arrived. To check: factory agents read wf-spec, or the factory inbox of wf-spec itself")
+		for _, word := range []string{"failed", "lost", "factory assign", "factory agents send"} {
+			if strings.Contains(out, word) {
+				t.Errorf("for %q the text says %q:\n%s", pane, word, out)
+			}
+		}
+	}
+}
+
+func TestPendingR2AC3(t *testing.T) {
+	count := func(t *testing.T, f *fixture) []string {
+		t.Helper()
+		var lines []string
+		for _, l := range strings.Split(f.pending(noPane), "\n") {
+			if strings.HasPrefix(l, "events new for ") {
+				lines = append(lines, l)
+			}
+		}
+		return lines
+	}
+	f := pendingRound(t)
+	f.give(1, "A", "wf-spec", "design")
+	first := f.close(10, "wf-spec", "A", "design", "done")
+	f.give(11, "B", "wf-spec", "design")
+	f.close(12, "wf-spec", "B", "design", "done")
+	// The orchestrator is not ready: its row counts all the same.
+	f.report(orch, "blocked", 200)
+	wantLines(t, count(t, f), "events new for wf-orchestrator: 2, the oldest #"+strconv.FormatInt(first, 10)+", 50 min")
+	if out := f.pending(pOrch); strings.Contains(out, "events new for") {
+		t.Errorf("the orchestrator is given the count:\n%s", out)
+	}
+	f.ok(pOrch, "inbox")
+	wantLines(t, count(t, f), "events new for wf-orchestrator: none")
+
+	// An answer whose prompt was delivered was shown.
+	f.question(13, "A", "assistant", true, "Go on?")
+	f.report(orch, "idle", 300)
+	f.ok(noPane, "answer", "1", "--text", "Yes", "--by", "operator")
+	if got, want := f.record(orch), strconv.FormatInt(f.seq(), 10)+"\n"; f.last().Type != "question.answered" || got != want {
+		t.Fatalf("the answer was not delivered: %s %q, want %q", f.last().Type, got, want)
+	}
+	wantLines(t, count(t, f), "events new for wf-orchestrator: none")
+
+	f.write(f.at("team.tsv"), "wf-spec\tspec\tclaude\tnone\t-\n")
+	wantLines(t, count(t, f), "events new for the orchestrator: team.tsv has no agent with that role")
+	if err := os.Remove(f.at("team.tsv")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.at("team.tsv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, count(t, f), "events new for the orchestrator: unknown, team.tsv: is a directory")
+}
+
+func TestPendingR2AC4(t *testing.T) {
+	// A damaged file of each kind: a cursor that is no number, a cursor past
+	// the last event and a prompt record that cannot be read. A directory in
+	// its place cannot be read by any user.
+	damage := map[string]func(f *fixture, agent string) string{
+		"a word": func(f *fixture, agent string) string {
+			f.setCursor(agent, "word\n")
+			return "unknown what was shown to " + agent + ": state/cursors/" + agent + " does not hold a number and a newline"
+		},
+		"past the end": func(f *fixture, agent string) string {
+			f.setCursor(agent, "999\n")
+			return "unknown what was shown to " + agent + ": state/cursors/" + agent + " holds 999, past the last event of the log"
+		},
+		"a record that cannot be read": func(f *fixture, agent string) string {
+			if err := os.MkdirAll(f.at("state", "cursors", agent+".prompted"), 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+			return "unknown what was shown to " + agent + ": state/cursors/" + agent + ".prompted: is a directory"
+		},
+	}
+	for name, harm := range damage {
+		// The holder, the orchestrator and the caller, one at a time.
+		for _, agent := range []string{"wf-spec", orch, "assistant"} {
+			t.Run(name+" of "+agent, func(t *testing.T) {
+				f := pendingRound(t)
+				held := f.give(1, "A", "wf-spec", "design")
+				f.give(2, "B", "wf-implementer", "design")
+				f.close(3, "wf-implementer", "B", "design", "done")
+				question := f.question(4, "", "assistant", false, "Go on?")
+				line := harm(f, agent)
+				out := f.pending(noPane)
+				if !strings.Contains(out, line+"\n") {
+					t.Errorf("no line %q:\n%s", line, out)
+				}
+				if strings.Count(out, "unknown what was shown") != 1 {
+					t.Errorf("not one line for the agent:\n%s", out)
+				}
+				f.wantOpen(noPane, question)
+				arrived := slices.Contains(seqsUnder(out, handOffTitle), held)
+				counted := strings.Contains(out, "events new for "+orch+":")
+				if arrived != (agent != "wf-spec") || counted != (agent != orch) {
+					t.Errorf("%s: hand-off %v, count %v:\n%s", agent, arrived, counted, out)
+				}
+			})
+		}
+	}
+	t.Run("no file", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		if out := f.pending(noPane); strings.Contains(out, "unknown") {
+			t.Errorf("%s", out)
+		}
+	})
+}
+
+func TestPendingNFR2(t *testing.T) {
+	const hostile = "a\x1b[2Kb\rc\ad\u009be"
+	const shownAs = "a\ufffd[2Kb\ufffdc\ufffdd\ufffde"
+	f := pendingRound(t)
+	f.event(0, orch, "item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first",
+		"scope": "diagnostic-only", "source": "plan", "worktrees": []any{map[string]any{
+			"repo": "walden-factory", "path": "wt/walden-factory/d", "branch": "d", "base": "origin/main"}}})
+	f.give(1, "D", "wf-implementer", "reproduction")
+	f.close(2, "wf-implementer", "D", "reproduction", "done")
+	f.event(3, "assistant", "decision", "D", map[string]any{"decision": hostile + " " + strings.Repeat("x", 300), "by": "operator"})
+	f.give(4, "A", "wf-spec", "design")
+	f.event(5, "wf-spec", "step.blocked", "A", map[string]any{"step": "design", "reason": hostile})
+	f.question(6, "", "assistant", true, hostile)
+
+	// A decision is in what settled the diagnostic, a reason and a question in
+	// the open moves.
+	for _, c := range []struct{ pane, want string }{
+		{pOrch, "      " + shownAs + " " + strings.Repeat("x", 200-len([]rune(hostile))-1) + "\n"},
+		{pOrch, "      " + shownAs + "\n"},
+		{noPane, "      " + shownAs + "\n"},
+	} {
+		out := f.pending(c.pane)
+		if !strings.Contains(out, c.want) {
+			t.Errorf("for %q, no %q:\n%q", c.pane, c.want, out)
+		}
+		for _, r := range out {
+			if r != '\n' && unicode.IsControl(r) {
+				t.Errorf("for %q: control character %U:\n%q", c.pane, r, out)
+				break
+			}
+		}
+	}
+	// inbox prints what it printed before.
+	if out := f.ok(noPane, "inbox").stdout; !strings.Contains(out, "    "+hostile+"\n") {
+		t.Errorf("inbox: %q", out)
 	}
 }

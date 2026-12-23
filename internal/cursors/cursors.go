@@ -217,6 +217,13 @@ func (s *Store) prompted(actor string) (map[int64]bool, []int64, error) {
 	return set, order, nil
 }
 
+// PeekPrompted reads the records of delivered prompts without the lock: what
+// was shown, never a decision.
+func (s *Store) PeekPrompted(actor string) (map[int64]bool, error) {
+	set, _, err := s.prompted(actor)
+	return set, err
+}
+
 // Prompted returns the events for which a prompt to the actor was delivered.
 func (l *Locked) Prompted() (map[int64]bool, error) {
 	if l.lock == nil {
