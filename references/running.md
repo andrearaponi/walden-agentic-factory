@@ -36,7 +36,7 @@ You act when:
 - the plan gives you the phase approvals, and the orchestrator asks for one;
 - the orchestrator asks for a merge.
 
-**Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting.
+**Wait for it with `bin/factory wait`,** in the background when your CLI calls you again as a command ends. It returns for a question, a merge request, an agent that has been free for 45 minutes with its step open, a kept orchestrator, an orchestrator that is free with no wait running, and a blocking question that has been open for 30 minutes (`--stall`, `--question-age`). `bin/factory inbox` prints what is new without waiting.
 
 Look at `bin/factory status` every time before you answer the operator. Most stalls of the first rounds were found this way: someone looked.
 

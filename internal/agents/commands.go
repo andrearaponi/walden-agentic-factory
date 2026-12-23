@@ -126,6 +126,7 @@ func (b *batch) currentCommands(ctx context.Context, name string) (commandFile, 
 		}
 		return file, fmt.Sprintf("no command to watch it, because %s. The file holds the command that releases it.", cause), nil
 	case herdr.Lost, herdr.Replaced, herdr.Unverified:
+		step = herdr.NextStepInFile(full, c)
 		file.kind, file.reason = "end", cause
 		file.before = []string{step, uncertainTerminal}
 		file.steps = endSteps(launch.Address)

@@ -360,7 +360,9 @@ func TestObserversDashboardStops(t *testing.T) {
 			t.Errorf("serve: %v %s", err, served.String())
 		}
 	}()
-	until(t, "serve", func() bool { return serve.ProbeServe(state) && strings.Contains(served.String(), "serve: running") })
+	// The line comes first: a probe takes serve's own lock for a moment, and a serve that
+	// asks for the lock in that moment ends.
+	until(t, "serve", func() bool { return strings.Contains(served.String(), "serve: running") && serve.ProbeServe(state) })
 
 	// now is the register, the terminals of Core and the process of serve.
 	now := func() string {

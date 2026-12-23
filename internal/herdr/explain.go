@@ -35,6 +35,18 @@ const personCommands = "hc attach --observe to look, then hc kill and hc rm"
 // NextStep is what follows the cause for a command about a worker. A launch
 // that was never ready gets no prompt after its release.
 func NextStep(name string, c Condition, ready bool) string {
+	return nextStep(name, c, ready, fmt.Sprintf("the commands that %s prepares: %s", reference(name), personCommands))
+}
+
+// NextStepInFile is NextStep for a file that holds the commands, and for the
+// run that writes it: both name its numbered commands, not the command that
+// wrote them.
+func NextStepInFile(name string, c Condition) string {
+	return nextStep(name, c, true, "the numbered commands of the file")
+}
+
+// nextStep takes the words that name the commands which end a terminal.
+func nextStep(name string, c Condition, ready bool, ending string) string {
 	switch c.State {
 	case Kept:
 		step := fmt.Sprintf("A person releases it: %s prepares the command, or, when it has a pane, `herdr-app do terminal.park --terminal <address in that window>`, with the address that `herdr-app ls` lists there for the terminal named %s (with the machine name in front when the Core is on another machine). Closing the pane, its tab or its space ends the worker. An agent does not release a worker.", reference(name), name)
@@ -43,11 +55,11 @@ func NextStep(name string, c Condition, ready bool) string {
 		}
 		return step
 	case Lost:
-		return fmt.Sprintf("Look at `bin/factory agents list` again. If it lasts, a person can end the terminal with the commands that %s prepares: %s.", reference(name), personCommands)
+		return fmt.Sprintf("Look at `bin/factory agents list` again. If it lasts, a person can end the terminal with %s.", ending)
 	case Replaced:
-		return fmt.Sprintf("A person looks first, because the terminal can hold the same agent with work in progress, and then ends it with the commands that %s prepares: %s. Then the assistant runs `bin/factory agents add %s`.", reference(name), personCommands, name)
+		return fmt.Sprintf("A person looks first, because the terminal can hold the same agent with work in progress, and then ends it with %s. Then the assistant runs `bin/factory agents add %s`.", ending, name)
 	case Unverified:
-		return fmt.Sprintf("Look at `bin/factory agents list` again. If it lasts, a person looks at the terminal and decides whether to end it, with the commands that %s prepares: %s. No replacement is safe before that look.", reference(name), personCommands)
+		return fmt.Sprintf("Look at `bin/factory agents list` again. If it lasts, a person looks at the terminal and decides whether to end it, with %s. No replacement is safe before that look.", ending)
 	case Ended:
 		if c.Keep {
 			return fmt.Sprintf("Run `bin/factory agents remove %s`, then `bin/factory agents add %s`.", name, name)

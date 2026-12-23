@@ -68,6 +68,7 @@ func TestObserversConditionTable(t *testing.T) {
 		{"round label", func(r *herdr.Terminal) { delete(r.Labels, "factory.round") }, all(herdr.Unverified)},
 		{"other creation time", func(r *herdr.Terminal) { r.CreatedMS++ }, all(herdr.Unverified)},
 		{"other process and labels", func(r *herdr.Terminal) { r.PID, r.Labels["factory.launch"] = 999, "other" }, all(herdr.Unverified)},
+		{"other process and round label", func(r *herdr.Terminal) { r.PID = 999; delete(r.Labels, "factory.round") }, all(herdr.Unverified)},
 		{"spawn pending and labels", func(r *herdr.Terminal) { r.Reason, r.Labels["factory.launch"] = "spawn_pending", "other" }, all(herdr.Unverified)},
 		{"name, folder, program", func(r *herdr.Terminal) { r.Name, r.CWD, r.Program = "x", "/another", "/bin/sh" }, all(herdr.Unverified)},
 	}
@@ -125,8 +126,8 @@ func TestObserversConditionTable(t *testing.T) {
 			}
 		}
 	}
-	if cases != 104 {
-		t.Fatalf("%d cases, want 104", cases)
+	if cases != 112 {
+		t.Fatalf("%d cases, want 112", cases)
 	}
 }
 
@@ -284,6 +285,20 @@ func TestObserversConflicts(t *testing.T) {
 func TestObserversRefusals(t *testing.T) {
 	ctx := context.Background()
 	f, r, original := registered(t)
+	// A launch that is not registered yet gets no exception for keep: a finished
+	// record binds it only without keep.
+	pending, err := r.Reserve("pending", "spec", "pi", "/cli/pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keep := range []bool{false, true} {
+		record := finishedRecord(original)
+		record.Name, record.Address, record.Keep = "pending", "t7", keep
+		record.Labels = map[string]string{"factory.round": r.RoundID, "factory.launch": pending.ID}
+		if _, err := herdr.Bind("a", r, "pending", record, 100); (err != nil) != keep {
+			t.Fatalf("bind of a finished record with keep=%v: %v", keep, err)
+		}
+	}
 	origin := f.Dir + "/fixture.sock"
 	kept := original
 	kept.Keep = true

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 // observerStatus is a round with an orchestrator in t1, the holder of the open
@@ -180,6 +183,30 @@ func TestObserversStatusStates(t *testing.T) {
 	}
 }
 
+// A launch that was never ready is not to be sent work after its release.
+func TestObserversStatusNeverReady(t *testing.T) {
+	for _, phase := range []round.LaunchPhase{round.Ready, round.Bound} {
+		o := newObserverStatus(t)
+		lock, err := o.team.Folder.LockLaunches()
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := o.team.Register.Members["t-impl"]
+		l.Phase = phase
+		o.team.Register.Members["t-impl"] = l
+		if err := lock.Save(o.team.Register); err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+		o.change("t-impl", kept)
+		res, _ := o.read("", nil)
+		worker := about(res, "t-impl")
+		if len(worker) != 1 || strings.HasSuffix(worker[0], "and send it no prompt.") != (phase == round.Bound) {
+			t.Fatalf("%s: %q", phase, worker)
+		}
+	}
+}
+
 func TestObserversStatusConflict(t *testing.T) {
 	foreign := herdr.Terminal{Name: "t-impl", Address: "t9", State: "live", Status: "working", PID: 7, CreatedMS: 1}
 	for _, c := range []struct {
@@ -287,6 +314,16 @@ func TestObserversHeldAndClosed(t *testing.T) {
 			o.f.appendEvent("2026-12-09T10:05:00.000Z", "assistant", typ, nil, map[string]any{}, "")
 		}
 	}
+	// The file alone closes a round too: a close can stop between the file and the event.
+	file := func(o *observerStatus) {
+		path := filepath.Join(o.f.dir, "state", "closed")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			o.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			o.t.Fatal(err)
+		}
+	}
 	rounds := []struct {
 		name, pending string
 		apply         []func(*observerStatus)
@@ -294,6 +331,7 @@ func TestObserversHeldAndClosed(t *testing.T) {
 		{"held", "held", []func(*observerStatus){event("round.hold")}},
 		{"closed", "closed", []func(*observerStatus){event("round.closed")}},
 		{"held and closed", "closed", []func(*observerStatus){event("round.hold"), event("round.closed")}},
+		{"closed by the file", "closed", []func(*observerStatus){file}},
 	}
 	for _, round := range rounds {
 		for _, blocking := range []bool{false, true} {

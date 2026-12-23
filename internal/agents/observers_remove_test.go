@@ -91,6 +91,37 @@ func TestObserversRemoveEndedKept(t *testing.T) {
 	if err := Remove(ctx, f.o, "wf-spec", false); err != nil || strings.Contains(f.out.String(), "--old") {
 		t.Fatalf("an ordinary removal: %v %s", err, f.out.String())
 	}
+	// A keep set after the command read its list is in the record that goes, so the
+	// removal still says how to look for the terminal: on a record that had ended,
+	// and on a program that the removal stops.
+	for _, late := range []struct {
+		ended  bool
+		before string
+	}{{true, "terminal.get"}, {false, "terminal.kill"}} {
+		f := coreTeam(t, piSpec)
+		f.started(t)
+		record := f.terminal(t, "wf-spec")
+		if late.ended {
+			record = keptRecordOf(record)
+			record.Keep = false
+			f.core.Set(record)
+		}
+		f.out.Reset()
+		set := false
+		f.core.Before = func(_ context.Context, q herdrtest.Request) error {
+			if q.Method == late.before && !set {
+				set = true
+				record.Keep = true
+				f.core.Set(record)
+			}
+			return nil
+		}
+		err := Remove(ctx, f.o, "wf-spec", false)
+		f.core.Before = nil
+		if err != nil || !set || !strings.Contains(f.out.String(), "bin/factory agents commands wf-spec --old t1") {
+			t.Fatalf("keep set before %s: set=%v %v %s", late.before, set, err, f.out.String())
+		}
+	}
 	// A finished record whose labels changed is nobody's to remove.
 	for _, keep := range []bool{true, false} {
 		f := refusedTeam(t, func(r *herdr.Terminal) {

@@ -433,8 +433,8 @@ func (w *waiter) observe(name string, view herdr.Projection) (string, bool) {
 	m, c := view.Member(name), view.Condition(name)
 	switch c.State {
 	case herdr.Kept:
-		ready := w.d.Register.Members[name].Phase == round.Ready
-		detail := herdr.Cause(name, m.Address, c) + ". " + herdr.NextStep(name, c, ready)
+		// A wait watches ready launches only, so the step is that of a ready one.
+		detail := herdr.Cause(name, m.Address, c) + ". " + herdr.NextStep(name, c, true)
 		// The assistant is warned once about a worker and goes on. A kept
 		// orchestrator is a report, which ends the wait.
 		if w.watch.Keep(name, m.LaunchID, detail) && w.c.Role == Assistant && name != w.c.Orchestrator {

@@ -86,7 +86,7 @@ func (b *batch) startAll(ctx context.Context) error {
 				detail = " (launch " + l.ID + ")"
 			}
 			emitLifecycle(b.folder.Dir, b.opts, "start-failed", "ERROR", name, &p.row, l.Address)
-			return fmt.Errorf("could not start %s%s: %w; inspect with factory agents list", name, detail, err)
+			return fmt.Errorf("could not start %s%s: %w; inspect with factory agents list", name, detail, unstopped{err})
 		}
 		address := b.reg.Members[name].Address
 		fmt.Fprintf(b.opts.stdout(), "started  %-26s %-13s %s\n", name, p.row.Role, address)
@@ -94,6 +94,13 @@ func (b *batch) startAll(ctx context.Context) error {
 	}
 	return nil
 }
+
+// unstopped is an error whose text goes on in the sentence that wraps it, so it
+// ends without its full stop.
+type unstopped struct{ error }
+
+func (u unstopped) Error() string { return strings.TrimSuffix(u.error.Error(), ".") }
+func (u unstopped) Unwrap() error { return u.error }
 
 func (b *batch) startOne(ctx context.Context, p launchPlan) error {
 	name := p.row.Name

@@ -157,8 +157,14 @@ func TestObserversList(t *testing.T) {
 	if cases != 15 {
 		t.Fatalf("%d cases, want 15", cases)
 	}
+	// A registered worker without a team row says its cause too.
+	f := refusedTeam(t, func(r *herdr.Terminal) { r.Keep = true })
+	f.writeTeam(t, strings.Replace(f.teamText(t), "wf-spec\t", "#gone\t", 1))
+	if got := list(t, f); len(got) != 4 || got[2] != "wf-spec spec pi t1 kept (no team row)" || !strings.HasPrefix(got[3], "keep is set on the terminal t1 of wf-spec") {
+		t.Fatalf("no team row: %q", got)
+	}
 	// An ended worker whose record is kept is not called kept.
-	f := refusedTeam(t, func(r *herdr.Terminal) { r.State, r.Status, r.Keep, r.FinishedMS = "finished", "", true, r.CreatedMS+1 })
+	f = refusedTeam(t, func(r *herdr.Terminal) { r.State, r.Status, r.Keep, r.FinishedMS = "finished", "", true, r.CreatedMS+1 })
 	got := list(t, f)
 	if len(got) != 4 || got[1] != "wf-spec spec pi t1 not running" || !strings.HasPrefix(got[3], "the program of wf-spec has ended") || !strings.Contains(got[3], "`bin/factory agents remove wf-spec`") {
 		t.Fatalf("ended and kept: %q", got)
@@ -210,8 +216,17 @@ func TestObserversTeamRefusals(t *testing.T) {
 }
 
 func TestObserversKeptBeforeReady(t *testing.T) {
+	// The keep reaches the start in two orders: after the first "idle", when the
+	// start looks once more, and while the program still works.
+	for _, initial := range []string{"idle", "working"} {
+		t.Run(initial, func(t *testing.T) { keptBeforeReady(t, initial) })
+	}
+}
+
+func keptBeforeReady(t *testing.T, initial string) {
 	ctx := context.Background()
 	f := coreTeam(t, piSpec)
+	f.core.InitialStatus = initial
 	// The terminal is kept after Core created it and before the start has seen
 	// it ready.
 	f.core.After = func(_ context.Context, q herdrtest.Request) error {
@@ -242,13 +257,17 @@ func TestObserversKeptBeforeReady(t *testing.T) {
 			t.Fatalf("start lacks %q: %v", want, err)
 		}
 	}
+	if strings.Contains(err.Error(), ".;") {
+		t.Fatalf("a full stop inside the sentence: %v", err)
+	}
 	if slices.Contains(f.methods(), "terminal.send") || f.register(t).Members["wf-spec"].Phase != round.Bound {
 		t.Fatalf("a kept launch got input: %v", f.methods())
 	}
 	// Released, it stays incomplete: removal and a new start are the way on.
 	record := f.terminal(t, "wf-spec")
-	record.Keep = false
+	record.Keep, record.Status = false, "idle"
 	f.core.Set(record)
+	f.core.InitialStatus = "idle"
 	f.out.Reset()
 	if err := List(ctx, f.o); err != nil || !strings.Contains(f.out.String(), "incomplete launch") {
 		t.Fatalf("released: %v %s", err, f.out.String())

@@ -236,6 +236,8 @@ func Remove(ctx context.Context, o Options, name string, force bool) error {
 			return err
 		}
 		finished = ended.FinishedMS
+		// The record that goes now decides the note: keep can be set after the list was read.
+		keptRecord = ended.Keep
 		if err := target.Remove(call); !errors.Is(err, herdr.ErrNotFound) {
 			return err
 		}

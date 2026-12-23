@@ -210,7 +210,12 @@ func privacy(t *testing.T, capture string) {
 		}
 	}
 	defer stop()
-	until(t, "serve", func() bool { return serve.ProbeServe(filepath.Join(p.dir, "state")) })
+	// The process ID comes first: a probe takes serve's own lock for a moment, and a serve
+	// that asks for the lock in that moment ends.
+	until(t, "serve", func() bool {
+		state := filepath.Join(p.dir, "state")
+		return serve.ReadServePID(state) == watcher.Process.Pid && serve.ProbeServe(state)
+	})
 
 	pages := []string{}
 	var statuses []string

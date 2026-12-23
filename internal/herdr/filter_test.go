@@ -269,6 +269,26 @@ func TestObserversMissingAfterGap(t *testing.T) {
 			t.Fatalf("%d lists for a worker that the stream never saw", w.lists())
 		}
 	})
+	// The stream itself brought the worker, after the subscription.
+	t.Run("started after the stream", func(t *testing.T) {
+		w := filterRound(t)
+		record := w.team.Records["wf-rev"]
+		w.gone("wf-rev")
+		w.follow(nil)
+		w.want(w.next(), "wf-rev", "gone")
+		w.publish(herdr.Event{Kind: "created", Address: "t2", Record: &record})
+		w.want(w.next(), "wf-rev", "live")
+		w.outside("wf-rev", false)
+		w.missed("wf-spec")
+		view := w.next()
+		for view.Condition("wf-rev").State == herdr.Matching {
+			view = w.next() // the change in the store is a fact of its own
+		}
+		w.want(view, "wf-rev", "unverified")
+		if w.lists() != 2 {
+			t.Fatalf("%d lists", w.lists())
+		}
+	})
 	t.Run("ended and then missing", func(t *testing.T) {
 		w := filterRound(t)
 		w.follow(nil)

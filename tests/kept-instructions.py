@@ -32,8 +32,12 @@ REQUIRED = {
         "Only if it is `idle` or `done`, still holds its open step and no delivery is uncertain, send one prompt",
         "Otherwise send nothing",
         "A launch that was never ready gets none.",
+        "the warning of the command that sent it says so",
+        "and if the screen does not settle it, send nothing: the stall limit reports the agent",
+        "or an agent is blocked, in error, kept, gone, or free with its step open.",
     ],
     RUNNING: [
+        "a kept orchestrator, an orchestrator that is free with no wait running",
         "For `?`, first read what `bin/factory agents list` says of the worker",
         "To type, the operator asks for the same watch file and runs its command without `--observe`; an agent never does.",
         "Send no second work prompt, except the one prompt after a worker's return, "
@@ -70,6 +74,7 @@ REQUIRED = {
         PREPARED,
         "Answer the question as soon as the operator decides",
         "prompt it once after its return",
+        "and at once for any other decision",
     ],
     "README.md": ["`hc attach --observe`", PREPARED],
     PLAN: ["`hc attach --observe`", PREPARED, "passes on the path it prints, not the content."],
