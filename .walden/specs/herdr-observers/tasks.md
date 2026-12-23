@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T03:12:13Z
+last_modified: 2026-12-23T03:16:50Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -152,7 +152,7 @@ A step without `covers` is a regression check that already passes. In each task 
     - command: ["bash", "-o", "pipefail", "-c", "go test -v -count=1 -run '^TestWait_R6_AC3_StatusLine$' ./internal/cli | awk '{print} /^--- PASS: TestWait_R6_AC3_StatusLine /{if(!seen[$3]++)n++} END{exit n!=1}'"]
       expect_output: "--- PASS: TestWait_R6_AC3_StatusLine ("
 
-- [ ] 10. Keep the same occurrences in `serve`
+- [x] 10. Keep the same occurrences in `serve`
   - Requirements: `R1.AC6`, `R1.AC7`, `R1.AC19`, `NFR2`
   - Design: Architecture (Serve, A terminal that left the filter), Verification Plan (`V5`, Regression)
   - Notes: The mark lives in the saved watch state and is written at once when an occurrence starts or ends. One warning for each occurrence, also after a restart in each order: keep, warning, restart; keep, restart, warning; release and a new keep while `serve` is stopped, which count as the same occurrence. No stall alert for a kept worker. After the release the measure starts at the first look, also across a restart. The other workers keep their alerts. An unverified worker gets its own warning once for each launch while `serve` runs, and an earlier warning about a keep does not replace it. A registered worker whose label changed before `serve` started is missing from the first answer. `serve` asks for the complete list, warns, and does not treat it as ended. When that list fails, only this worker is unverified: the idle holder of the same team still gets its stall alert. After missed events a worker that the stream has never seen sends no list, as an approved test requires. The sensitivity check looks for three exact pieces of source in `internal/herdr/observe.go` and `internal/watch/rules.go`. Keep them as they are.
