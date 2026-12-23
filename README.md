@@ -59,7 +59,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 | Orchestrator | prepares each item, hands the work out on the board, keeps the board, raises your decisions |
 | Spec | writes the Walden requirements, the design with its testability matrix, and the tasks |
 | Implementer, one or more | executes the approved tasks with their proofs, and commits locally |
-| Reviewer | reads each specification critically before its approval and before any code, reviews the code, and checks the merge resolutions |
+| Reviewer | reads each design and task plan, and requirements with a risk or a doubt, critically before their approval and before any code, reviews the code, and checks the merge resolutions |
 | Tester, from integration | follows the manual checklist on the integrated build, as a user would |
 
 The agents work in git worktrees inside the factory folder. They never work in your checkouts.
@@ -81,7 +81,7 @@ flowchart TB
         IM["Implementer (1..N)<br/>approved tasks · proofs · local commits"]
 
         OR -->|"prepare & assign"| SP
-        SP -->|"design & tasks"| RV
+        SP -->|"design, tasks<br/>& risky requirements"| RV
         RV -.->|"round 0 findings"| SP
         RV -->|"clean round 0, approve"| IM
         IM -->|"local commits"| RV
@@ -110,13 +110,13 @@ flowchart TB
 
 The orchestrator prepares the worktrees and the board file of each item, hands the work out with `bin/factory assign`, and keeps the board.
 
-1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It runs every proof once.
-2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
+1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It compares each of them with what you asked, and lists what was lost, changed or added. It runs every proof once.
+2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads the requirements first when they carry a risk, such as a new dependency, or when somebody is in doubt, and not otherwise. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
 3. **Implementation.** An implementer executes the approved tasks in the worktrees of the item, runs the checks of each repository, and commits locally.
 4. **Code review.** The reviewer reads the diff of each worktree. Blocker and major findings go back to the implementer, or to the spec agent when the contract itself is wrong. The loop repeats until a round finds none.
 5. **Ready.** An item is ready when its tasks are complete with Walden evidence, its end-to-end proof is green, the last review has no blocker and no major finding, and `bin/factory preflight` passes on its worktrees. Everything is committed locally, and nothing is pushed.
 
-The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. It goes to an implementer, and then to the reviewer.
+The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. An implementer does it, and the reviewer reads the result. When it carries a risk, such as a new test harness, or somebody is in doubt, the reviewer reads the proposal before anything is built, and not otherwise.
 
 Ready items are merged in a local integration branch and tested together. They leave the machine as pull requests, after your OK. [Delivery](#delivery) has the steps.
 
@@ -210,8 +210,8 @@ A question that the interview leaves open comes back during the round as a block
 - **What "done" means.** Items ready locally, pull requests open, everything merged on the base branch, or a release candidate.
 - **The budget,** and what the team does when it is reached. The recommended answer is to stop and ask.
 - **Your decisions.** The plan lists the decisions reserved to you. Agree that the agents take every other choice by default when a commit or a revision of a specification can undo it. The assistant lists those choices before the delivery, and you confirm them.
-- **Who approves the specifications.** With delegated approval, the spec agent approves the Walden phases itself. Without it, every item stops three times for your approval. For a spec agent on Claude Code, read [the agent CLIs](references/agent-clis.md) first. In one round Claude Code refused that approval, and the assistant approved each phase instead. Whoever approves, a design and a task plan are approved only after the reviewer's critical reading.
-- **The skills of the agents.** Each agent lists only the skills that `team.tsv` gives it. The assistant looks for a skill for each framework that the items touch, in three places: the repository, the skills you have installed, and [skills.sh](https://skills.sh). A search on skills.sh uses the name of a framework, never a name of your project. The assistant reads each skill before it proposes it, and installs nothing. You choose, and you install the ones you lack.
+- **Who approves the specifications.** With delegated approval, the spec agent approves the Walden phases itself. Without it, every item stops three times for your approval. For a spec agent on Claude Code, read [the agent CLIs](references/agent-clis.md) first. In one round Claude Code refused that approval, and the assistant approved each phase instead. Whoever approves, a design and a task plan are approved only after the reviewer's critical reading, and so are requirements that carry a risk or a doubt. Other requirements are approved without one.
+- **The skills of the agents.** Each agent lists only the skills that `team.tsv` gives it. The assistant looks for a skill for each technology and need of the items, the technologies that they propose included, in three places: the repository, the skills you have installed, and [skills.sh](https://skills.sh). A search on skills.sh never uses a name that is not public, such as one of your project. The assistant reads each skill before it proposes it, and installs nothing. You say whether each proposed technology and each skill is required, allowed or declined, and you install the skills you lack.
 
 ### While the round runs
 
@@ -303,7 +303,7 @@ It is the work folder of one round. `scripts/factory init <factory-dir> --produc
 | `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
 | `checks/` | the checks that only this product needs: `bin/factory status` and `bin/factory preflight` run them |
-| `skills/` | procedures that a role reads by its path |
+| `skills/` | procedures and principles that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
 | `tmp/`, `tools/` | the temporary files of the agents, and the tools that a proof installs |
@@ -334,7 +334,7 @@ The documents of the skill are written for the assistant. They are also the full
 | the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
 | what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |
 | the plan that every agent reads first, and the role of each agent | [PLAN.md](assets/factory/PLAN.md) and [roles/](assets/factory/roles) |
-| the procedures taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
+| the procedures and principles taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
 
 ## What no round has tried yet
 
@@ -373,8 +373,8 @@ After a change, commit it and run `./install.sh` again: the script installs the 
 
 ## Credits
 
-The procedures in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
+The procedures and principles in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). The procedures in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.
+Apache-2.0. See [LICENSE](LICENSE). The procedures and principles in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.
