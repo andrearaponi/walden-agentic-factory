@@ -124,7 +124,7 @@ Run `cleanup` after failed iterations too so no detached `serve` process or scra
 
 ## Helpers
 
-The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (Bash 3.2). For a frozen synthetic workload and repeated baseline/candidate measurements, use [the offline benchmark protocol](benchmark.md) and its executable Python 3.9+ driver [scripts/benchmark.py](scripts/benchmark.py). The benchmark adds no product behavior and makes no live-token or cost claim.
+The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (Bash 3.2). For a frozen synthetic workload and repeated baseline/candidate measurements, use [the offline benchmark protocol](benchmark.md) and its executable Python 3.9+ driver [scripts/benchmark.py](scripts/benchmark.py). The benchmark adds no product behavior and makes no live-token or cost claim. To compare the behavior of a change with a fixed base, use [the frozen synthetic evaluation](evaluation/README.md) and its driver [scripts/evaluate.py](scripts/evaluate.py).
 
 | Subcommand | Purpose | Key flags |
 | --- | --- | --- |

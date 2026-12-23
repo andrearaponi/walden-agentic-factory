@@ -23,6 +23,11 @@ type launchPlan struct {
 	fallback   string
 	settings   settingsFile
 	claudeDir  string
+
+	// What the preview says about the skills of the row.
+	skills        []skillEntry
+	overrides     map[string]any // the row's own skillOverrides
+	overridesFrom string
 }
 
 // A batch owns the lifecycle lock and the checked control connection. No
@@ -125,7 +130,7 @@ func planRow(dir string, row Row, dry bool) (launchPlan, error) {
 	if row.Role == "" || row.Role == "assistant" || row.Kind == "" {
 		return p, fmt.Errorf("team.tsv: invalid role or program for %s", row.Name)
 	}
-	args, roleFile, hasRole, err := rowArguments(dir, row, &p.settings)
+	args, roleFile, hasRole, err := rowArguments(dir, row, &p)
 	if err != nil {
 		return p, err
 	}
@@ -240,6 +245,7 @@ func preview(ctx context.Context, o Options, name, like string) error {
 			note = " (executable not found)"
 		}
 		fmt.Fprintf(o.stdout(), "would start %s in %s%s:\n%s\n", p.row.Name, ShellQuote(b.folder.RealDir), note, formatQuotedCommand(p.argv))
+		previewSkills(o.stdout(), p)
 	}
 	if b.view.Available() {
 		fmt.Fprintln(o.stdout(), "names: checked and free on this Core")

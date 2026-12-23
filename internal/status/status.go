@@ -304,6 +304,11 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		if round.IsReviewed(it.Phase) {
 			data.Attention = append(data.Attention, movedAfterReview(f.Dir, it)...)
 		}
+		if !round.IsOver(it.Phase) {
+			if line := repeatsLine(it); line != "" {
+				data.Attention = append(data.Attention, line)
+			}
+		}
 		if isOpen {
 			if streak := round.FailingStreak(it); streak >= roundsInARow {
 				data.Attention = append(data.Attention, fmt.Sprintf(
@@ -457,6 +462,20 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		Serve:     serveLine,
 		Telemetry: telemetry,
 	}, nil
+}
+
+// repeatsLine names the open findings of an item that go back to an earlier one.
+// It holds ids and relations and no title, and it gives no order, so it reads
+// the same in every state of the round.
+func repeatsLine(it *board.Item) string {
+	var names []string
+	for _, r := range round.OpenRepeats(it) {
+		names = append(names, fmt.Sprintf("%s (%s: %s)", r.ID, r.Relation, r.Of))
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: open findings go back to an earlier one: %s", it.ID, strings.Join(names, ", "))
 }
 
 // FormatJSON encodes Data as indented format 1 JSON without HTML escaping.
