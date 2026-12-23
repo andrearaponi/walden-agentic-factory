@@ -144,6 +144,77 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-23T02:14:33Z"
+    },
+    "3": {
+      "task_fingerprint": "sha256:01caa5327d8a108be6ff950f9028bf6de353d78e5be844c942b7932331e1be7d",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:167b83e746b15a2417e84756968409568f292c960951005aa191f207f5a0b21e"
+      },
+      "requirements_fingerprint": "sha256:9c4d689acaa9c2b8cd7d4d6fd5c174bd0d9fdaa3e2f1c98503bc260ea7525985",
+      "design_fingerprint": "sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90",
+      "tasks_fingerprint": "sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865",
+      "code_identity": "sha256:167b83e746b15a2417e84756968409568f292c960951005aa191f207f5a0b21e",
+      "tree": {
+        "commit": "046cd025e50d66c8f9f239ab86b797fba74af763",
+        "paths": {
+          "internal/agents/commands.go": "100644:a96ebc67b1f637e4120e30c2e3310356918b8f66",
+          "internal/cli/agents.go": "100644:8abf5f0692450fea27d8aa8d73ac6e872738a8bf",
+          "internal/herdr/herdrtest/runtime.go": "100644:14039ddf2b128a0e86e17b031ab8b60c0bc17244",
+          "internal/herdr/herdrtest/standin.go": "100644:7b5068785818625094815fd8281c277abff61bb4",
+          "internal/herdr/herdrtest/standin.py": "100644:0e4453a4c6592a9f25dff533619c63f7b5690378",
+          "internal/herdr/herdrtest/standin_test.go": "100644:52264b46bf36e0a33200b7b4cea0758b0179ea23",
+          "internal/herdr/selection.go": "100644:f1ec02e7018cbcda942733fc7f45f4b1ba2dc9a4",
+          "internal/herdr/selection_test.go": "100644:2d0312094883dfe053e8b6250f8fc4f0aedd55f9"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:7acab5fc09ac5eecaa846cbbaac5b6a41e83704cf40ea4bfc23cd8995a606440",
+          "NFR1": "sha256:06dabc3e84f7caa1728c2ba0032fc248c940d09481e6614c31954e8ffd69ae9d",
+          "NFR2": "sha256:d4b51c91f07b27bbe38bc930b9e5bcb2c0dddb910c73a786ecaed19d7c88abf9",
+          "R1.AC16": "sha256:e4201f18beb183f447c24133583038208bb7b107278671d0b05c79f1fa63815a"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObserversSelectionWords$' ./internal/herdr | awk '{print} /^--- PASS: TestObserversSelectionWords /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d0bb998852c2c186771fa8525eb64c59323c73a7b128e89bb6ed8111c16ea255",
+          "duration_ms": 254
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObservers(StandIn|StandInControls)$' ./internal/herdr/herdrtest | awk '{print} /^--- PASS: TestObservers(StandIn|StandInControls) /{if(!seen[$3]++)n++} END{exit n!=2}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:e5abb54b224f9c047b7143825b2c15367672af6d249d12c010b6e1aff35482b4",
+          "duration_ms": 1566
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T02:26:18Z"
     }
   }
 }

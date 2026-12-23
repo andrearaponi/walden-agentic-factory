@@ -36,19 +36,7 @@ func Install(t *testing.T) *Runtime {
 			}
 		}
 	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			break
-		}
-		if dir == filepath.Dir(dir) {
-			t.Fatal("no repository for fake hc")
-		}
-		dir = filepath.Dir(dir)
-	}
+	dir := repository(t)
 	data, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "verify-factory", "scripts", "fake-hc.py"))
 	if err != nil {
 		t.Fatal(err)
@@ -136,4 +124,22 @@ func (rt *Runtime) Calls(t *testing.T) []ClientCall {
 		out = append(out, call)
 	}
 	return out
+}
+
+// repository is the folder of go.mod above the working folder of the test.
+func repository(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		if dir == filepath.Dir(dir) {
+			t.Fatal("no repository for fake hc")
+		}
+		dir = filepath.Dir(dir)
+	}
 }

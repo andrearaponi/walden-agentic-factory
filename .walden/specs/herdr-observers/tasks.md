@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:14:33Z
+last_modified: 2026-12-23T02:26:18Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -64,7 +64,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversListRelease ("
       covers: ["R1.AC19", "NFR2"]
 
-- [ ] 3. Select the round's Core in a command for a person
+- [x] 3. Select the round's Core in a command for a person
   - Requirements: `R1.AC16`, `NFR1`, `C3`
   - Design: Architecture (Selection of the Core), Verification Plan (Test tooling, `V6`), Testability Matrix (G1)
   - Notes: `internal/herdr/selection.go` builds the words of the design: all removals, then the assignments, then the absolute path of `hc`. Check the words against a list written by hand for three environments: all eight variables, an ordinary shell with `HOME` and no `XDG` name, and a terminal of Core, where `HC_SOCKET` takes the value of `HC_TERMINAL_SOCKET`. A control character, or a relative path in a variable that holds a path, gives a reason with the name of the variable and not its value. `HC_SESSION` may be a plain name. Add the stand-in for `hc` to `internal/herdr/herdrtest`. It serves two process fakes that both have a terminal at the same address. If any of the eight selecting variables belongs to the other Core, the request goes there. It logs the Core, the exact arguments, the method and the address of each request that reaches `connect`, before the fake can refuse it, and which of `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `FACTORY_LAUNCH_ID` reached it. The existing fake script is not edited. The control of the stand-in starts from an environment with all eight variables and the three markers set for the other Core. The complete words reach the round's Core with no marker. Then leave out one of the eleven names at a time: for each of the eight the other Core receives the request, and for each of the three the log shows that marker. The test names all eleven cases and fails when one of them goes unnoticed. A second control sends `terminal.kill`, `terminal.keep`, `terminal.resize` and `terminal.label` through `connect`: the log shows all four, although the fake refuses the last three.
