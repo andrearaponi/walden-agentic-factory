@@ -2,7 +2,9 @@
 """A stand-in for hc over two process fakes. It never runs a real Core.
 
 It picks a fake from the variables that select a Core as they reach it, logs
-every command and every request, and carries out the steps of a person.
+every command and every request, and carries out the steps of a person. It
+also does what a window and an agent do to a terminal (keep, report), and it
+loses the reply of one send while the file drop-send is beside it.
 """
 import fcntl
 import json
@@ -10,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / 'standin.json').read_text())
@@ -47,6 +50,12 @@ def connect():
         for line in sys.stdin:
             msg = json.loads(line)
             log(method=msg.get('method'), address=(msg.get('params') or {}).get('terminal'))
+            if msg.get('method') == 'terminal.send' and (HERE / 'drop-send').exists():
+                # Core takes the text and the connection ends before its reply.
+                (HERE / 'drop-send').unlink()
+                env = dict(os.environ, HC_SOCKET=str(STATE / 'endpoint'))
+                subprocess.run([str(FAKE), 'connect'], input=line, capture_output=True, text=True, env=env, check=True)
+                return
             child.stdin.write(line.encode())
             child.stdin.flush()
     finally:
@@ -63,17 +72,17 @@ def request(method, address):
         sys.exit('hc: ' + reply['error']['data']['kind'])
 
 
-def release(address):
-    # The fake has no terminal.keep, so the flag is written as Core reports it.
+def change(address, kind, data, fields):
+    # The fake has no request for these, so they are written as Core reports them.
     with (STATE / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = json.loads((STATE / 'state.json').read_text())
         terminal = state['terminals'].get(address)
         if terminal is None:
             sys.exit('hc: not_found')
-        terminal['keep'] = False
+        terminal.update(fields)
         state['seq'] += 1
-        event = dict(seq=state['seq'], terminal=address, type='keep', data=dict(keep=False))
+        event = dict(seq=state['seq'], terminal=address, type=kind, data=data)
         with (STATE / 'events.jsonl').open('a') as out:
             out.write(json.dumps(dict(labels=terminal['labels'], event=event)) + '\n')
         (STATE / 'state.json').write_text(json.dumps(state))
@@ -87,7 +96,12 @@ def main():
     if len(args) == 3 and args[:2] == ['attach', '--observe']:
         return
     if len(args) == 3 and args[0] == 'keep' and args[2] == '--off':
-        return release(args[1])
+        return change(args[1], 'keep', dict(keep=False), dict(keep=False))
+    if len(args) == 2 and args[0] == 'keep':
+        return change(args[1], 'keep', dict(keep=True), dict(keep=True))
+    if len(args) == 3 and args[0] == 'report':
+        data = dict(status=dict(state=args[2]), records={}, reported=True, status_ms=time.time_ns() // 1_000_000)
+        return change(args[1], 'status', data, data)
     if len(args) == 2 and args[0] in ('kill', 'rm'):
         return request('terminal.' + args[0], args[1])
     sys.exit('hc stand-in: unsupported command')

@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T03:27:02Z
+last_modified: 2026-12-23T03:30:32Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -193,7 +193,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversPersonSteps ("
       covers: ["R1.AC5", "R1.AC12", "R1.AC16", "R2.AC1", "R2.AC3", "NFR1", "NFR2"]
 
-- [ ] 13. Bring a worker and the orchestrator back to work
+- [x] 13. Bring a worker and the orchestrator back to work
   - Requirements: `R1.AC9`, `R1.AC17`
   - Design: Architecture (Instructions, Waits), Verification Plan (`V7`), Testability Matrix (G2)
   - Notes: One scratch round, compiled program, waits as separate processes. A worker is kept while it works and its `done` is refused. The orchestrator's wait ends with `kept`. Its blocking question with the local reference ends the assistant's wait. After the release the answer ends the orchestrator's next wait. The worker, free with its step open, gets one prompt and closes the step. Then the orchestrator is kept when an answer arrives: after its release it gets one prompt, reads the answer in its inbox and starts its wait. Count the prompts that Core accepted, for each recipient: one. The control is a delivery whose reply was lost, once to each: no further prompt is sent. While the round is held the prompt waits for the resume. The test acts as the two agents by following the installed rules. It proves that the steps work, not that a model follows them.
