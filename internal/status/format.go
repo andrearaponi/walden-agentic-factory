@@ -20,6 +20,8 @@ func FormatText(w io.Writer, res *Result) error {
 		note := ""
 		if ag.TakenByPane != "" {
 			note = fmt.Sprintf("  <- the name is used by another agent in terminal %s", ag.TakenByPane)
+		} else if ag.Cause != "" {
+			note = "  <- " + ag.Cause
 		} else {
 			switch ag.Status {
 			case "blocked":

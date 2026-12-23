@@ -71,6 +71,18 @@ func Removed(name, address string) string {
 	return fmt.Sprintf("If Core brings the terminal %s of %s back, `bin/factory agents commands %s --old %s` prepares the commands that look at it and end it.", address, name, name, address)
 }
 
+// PersonAction is what a person has to do about a worker that the round cannot
+// use while its program may still run. It is empty for every other state.
+func PersonAction(name string, c Condition) string {
+	switch c.State {
+	case Kept:
+		return "release " + name
+	case Unverified:
+		return "look at " + name
+	}
+	return ""
+}
+
 // AfterRelease follows a prompt that was withheld from a ready kept worker.
 // command sends it, is quoted for a shell and comes last, to be copied as it is.
 func AfterRelease(command string) string {

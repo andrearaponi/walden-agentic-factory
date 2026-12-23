@@ -57,6 +57,21 @@ type Agent struct {
 	Role        string `json:"role"`
 	Status      string `json:"status"`
 	TakenByPane string `json:"taken_by_pane,omitempty"`
+
+	// Cause says why the worker is refused and Word what Core reports for it.
+	// Neither is part of format 1, and both are empty for every other worker.
+	Cause string `json:"-"`
+	Word  string `json:"-"`
+
+	condition herdr.Condition
+	ready     bool
+}
+
+// busy says that a refused worker may still be working. Core can report a word
+// for another program at the address of a lost or replaced one.
+func (a Agent) busy() bool {
+	running := a.condition.State == herdr.Kept || a.condition.State == herdr.Unverified && !a.condition.Finished
+	return running && (a.Word == "working" || a.Word == "unknown")
 }
 
 // Item describes one work item folded from board/events.jsonl.
@@ -267,7 +282,9 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	idle := data.Herdr
 	for _, a := range data.Agents {
-		if a.Status == "working" || a.Status == "?" || a.Status == "unknown" {
+		if a.Cause != "" {
+			idle = idle && !a.busy()
+		} else if a.Status == "working" || a.Status == "?" || a.Status == "unknown" {
 			idle = false
 		}
 	}
@@ -419,6 +436,17 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 
 	// Pending and Attention must agree even if close lands during this read.
 	closed := isRoundClosed(f.Dir, snap.State)
+	atRest := closed || data.PausedSince != nil
+	for _, a := range data.Agents {
+		if a.Cause == "" {
+			continue
+		}
+		line := a.Name + ": " + a.Cause
+		if !atRest {
+			line += ". " + herdr.NextStep(a.Name, a.condition, a.ready)
+		}
+		data.Attention = append(data.Attention, line)
+	}
 	var fact, advice string
 	switch {
 	case data.PausedSince != nil:
@@ -427,8 +455,25 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	case idle && openItems > 0 && allBlocking > 0:
 		fact = fmt.Sprintf("nobody is working and %d blocking question(s) wait on the operator", allBlocking)
 	case idle && openItems > 0:
-		fact = fmt.Sprintf("nobody is working, %d item(s) are open and nothing waits on the operator", openItems)
+		waits := "nothing waits on the operator"
 		advice = ": the orchestrator may have stopped, prompt it"
+		var actions []string
+		for _, a := range data.Agents {
+			if atRest || a.Cause == "" {
+				continue
+			}
+			if action := herdr.PersonAction(a.Name, a.condition); action != "" {
+				actions = append(actions, action)
+			}
+			// A refused orchestrator takes no prompt.
+			if a.Role == "orchestrator" {
+				advice = ""
+			}
+		}
+		if len(actions) > 0 {
+			waits = "a person has to " + strings.Join(actions, " and ")
+		}
+		fact = fmt.Sprintf("nobody is working, %d item(s) are open and %s", openItems, waits)
 	}
 	if fact != "" {
 		if closed {

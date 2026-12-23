@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:49:54Z
+last_modified: 2026-12-23T02:58:32Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -123,7 +123,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversLostReply ("
       covers: ["R1.AC4", "R1.AC5", "R1.AC9", "R1.AC15", "R1.AC19"]
 
-- [ ] 8. Show the state in the status, the page and the live sample
+- [x] 8. Show the state in the status, the page and the live sample
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC5`, `R1.AC8`, `R1.AC11`, `R1.AC15`, `R1.AC19`
   - Design: Architecture (Status and page), Verification Plan (`V3`)
   - Notes: `status.Agent` gets the cause and the word of Core as fields without JSON. They stay empty for a verified worker and for an ended one that is not kept. The cause carries the worker's own address, so no JSON field is added. States: `?` for kept and unverified, `not running` for lost, replaced and ended, no `taken_by_pane` from any of them. A foreign terminal with the name, beside a finished own record and without one, still gives `not running` with `taken_by_pane`. Compare the top-level keys and the keys of an agent with a list written by hand. The sample gives the same word in the local spool, with no export. The line about nobody working, as a table of the holder (kept or unverified, with Core at `idle`, `working` or `unknown`; unverified with a finished record; lost and replaced while Core says `working`), of the other workers (free, or one `unknown`), and of the round (open, held, closed, held and closed), with and without a blocking question. In an open round the line names what a person has to do and does not say that nothing waits on the operator. It gives no advice to prompt an orchestrator that is kept or unverified. In the other rounds the line about the worker has only the cause, the pause or the summary has the words that a verified idle holder gives, and Pending says that no action is needed. The page is served on loopback, with a name of 32 characters. It shows the cause as text, never as markup.
