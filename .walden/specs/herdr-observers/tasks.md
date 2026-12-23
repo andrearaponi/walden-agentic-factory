@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:26:18Z
+last_modified: 2026-12-23T02:34:04Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -76,7 +76,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversStandInControls ("
       covers: ["R1.AC16", "NFR2"]
 
-- [ ] 4. Prepare the commands for a person in a private file
+- [x] 4. Prepare the commands for a person in a private file
   - Requirements: `R1.AC16`, `R1.AC18`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `NFR1`, `C1`
   - Design: Architecture (Commands for a person, Selection of the Core), Verification Plan (`V2`)
   - Notes: Add `factory agents commands <name> [--old <address>]` for the assistant and the orchestrator, with the code in `internal/agents/commands.go`. It sends Core only the handshake and one list, and the check of the selection runs the same words with `connect`. States without a file, in memory: ended, absent, reserved, foreign, not registered, `--old` with an address that no past launch of this name had, and no answer from Core. Each gives exit 1, the reason, the next step, and no file. States with a file, on the process fake: each live word of a verified worker, `unknown` included, then kept, replaced, lost, unverified, and `--old` for a retired launch, also while two live terminals hide the state of the team. Only a verified live worker gets a watch file. For the others standard error says why there is none, and the text does not present that terminal as the worker. Standard output is one line, a path relative to the factory folder. The folder has mode 0700 and the file 0600, also when an earlier file had wider rights. A link in place of `state/commands`, or of the file, is never followed: the target keeps its bytes. A failed rename leaves the earlier file whole and no temporary one. Each command is one shell line and the same words as a JSON array: compare the array with the words that a shell gets from the line, with a space and a quote in a path. The text of each file says to run its commands on the machine and with the account of the factory. Another Core at that selection, or none, gives the reason, no file and no value of the selection on any output. An approved test forbids the word "pane" in every help text, so the help of this command says it in another way.

@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,16 @@ func Select(lookup func(string) (string, bool), program string) (Selection, erro
 		assignments = append(assignments, name+"="+value)
 	}
 	return Selection{append(append(words, assignments...), program)}, nil
+}
+
+// SelectOwn builds the words for this process: its environment and the hc that
+// it runs.
+func SelectOwn() (Selection, error) {
+	program, err := exec.LookPath("hc")
+	if err != nil {
+		return Selection{}, fmt.Errorf("hc is not on an absolute path")
+	}
+	return Select(os.LookupEnv, program)
 }
 
 // Command returns the words of one hc command on the selected Core.

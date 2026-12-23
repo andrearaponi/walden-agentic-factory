@@ -215,6 +215,90 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-23T02:26:18Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:fea0ac6b64aa25a74d659e982cc94bfadc1221580574ec1d1498adf73cc8aac6",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:2f15ae84945b4b28d49911c1c6c5d5d4abe7c15d358de15e24c9a94dd81b67c6"
+      },
+      "requirements_fingerprint": "sha256:9c4d689acaa9c2b8cd7d4d6fd5c174bd0d9fdaa3e2f1c98503bc260ea7525985",
+      "design_fingerprint": "sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90",
+      "tasks_fingerprint": "sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865",
+      "code_identity": "sha256:2f15ae84945b4b28d49911c1c6c5d5d4abe7c15d358de15e24c9a94dd81b67c6",
+      "tree": {
+        "commit": "125a9d70d0a774729858a4955378ebb144ca171a",
+        "paths": {
+          "internal/agents/commands.go": "100644:930b418f33ca3a81e831cfdab3da32bb9330bf4d",
+          "internal/agents/commands_test.go": "100644:43a8cb96d523588f610c83375a561e92f959cc13",
+          "internal/cli/agents.go": "100644:47b55ab8215381adadac0e11169282c3d6b012d1",
+          "internal/cli/observers_test.go": "100644:750280d685fd7002fa2ff13512f0421cc0ad74c4",
+          "internal/herdr/selection.go": "100644:07148bdf14937d3e0df65dcb24cbf6b207503b0a"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:68e825f3d84090798f89bb2747c59f80b1189c54d06432eece42e51c5f3a05e2",
+          "NFR1": "sha256:06dabc3e84f7caa1728c2ba0032fc248c940d09481e6614c31954e8ffd69ae9d",
+          "R1.AC16": "sha256:e4201f18beb183f447c24133583038208bb7b107278671d0b05c79f1fa63815a",
+          "R1.AC18": "sha256:24bef54722f50242c1e1fe3ca90a4a2de577a5236f6f3a0d47a4efe815c4f055",
+          "R2.AC1": "sha256:f3faed3d531a99a6e5cc99b5e5be04d57c98684ee42e8c0a4bd7c4141800067b",
+          "R2.AC2": "sha256:6949e902489be03716ba45bca9f5bfb107470ff007f32d880ad860805d88c4c3",
+          "R2.AC3": "sha256:221d4ac204b88142705a6b11efb0d2ae5c4cf43a5e0f21a24f4769c16ef0d113"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObservers(CommandStates|CommandFiles|CommandSelection)$' ./internal/agents | awk '{print} /^--- PASS: TestObservers(CommandStates|CommandFiles|CommandSelection) /{if(!seen[$3]++)n++} END{exit n!=3}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d9baf7bcd84addf36eeebac75f6799e5cb9643b7ab87bfd034b402748a5a2fd6",
+          "duration_ms": 3093
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObserversCommandAccess$' ./internal/cli | awk '{print} /^--- PASS: TestObserversCommandAccess /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:a7735cb0b795244f15f78bef77d5d2eb5c3b4860856cf9ce83a57b3acfa4e7c4",
+          "duration_ms": 811
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestCoreHelpAndRuntimeBoundary$' ./internal/cli | awk '{print} /^--- PASS: TestCoreHelpAndRuntimeBoundary /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:28ad39cbf7683444569955ebb5eb84aa2dbaef3620252f1b18b67d9c974ef211",
+          "duration_ms": 827
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T02:34:04Z"
     }
   }
 }
