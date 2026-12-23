@@ -91,6 +91,59 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-23T02:09:53Z"
+    },
+    "2": {
+      "task_fingerprint": "sha256:39cf34c6e5b23b496e641cfcb90124e413f75c29206836b0d83ae15b80b5d1a5",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:aa0687b1402aaf71e731ffc7a2d2d22091a1807e0a495f289ffb61abde7c0b7b"
+      },
+      "requirements_fingerprint": "sha256:9c4d689acaa9c2b8cd7d4d6fd5c174bd0d9fdaa3e2f1c98503bc260ea7525985",
+      "design_fingerprint": "sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90",
+      "tasks_fingerprint": "sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865",
+      "code_identity": "sha256:aa0687b1402aaf71e731ffc7a2d2d22091a1807e0a495f289ffb61abde7c0b7b",
+      "tree": {
+        "commit": "3257cb128cef6f7d45c5ec6c07aac47f39bcff34",
+        "paths": {
+          "internal/herdr/export_test.go": "100644:71fcdd8b19bdaf5b6e8efa2bb0fe4158560d19d1",
+          "internal/herdr/feed.go": "100644:ccd3cb30aef097bb2c0b9d7ae19f8d7adb825081",
+          "internal/herdr/filter_test.go": "100644:4cd3409a0b4140194a35ba2cf1806ca4c4b664ad",
+          "internal/herdr/list.go": "100644:2e6c2bdf79e4f14b3cae1a1f19810ad9e82aae27"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C3": "sha256:7acab5fc09ac5eecaa846cbbaac5b6a41e83704cf40ea4bfc23cd8995a606440",
+          "NFR2": "sha256:d4b51c91f07b27bbe38bc930b9e5bcb2c0dddb910c73a786ecaed19d7c88abf9",
+          "R1.AC19": "sha256:b99394d3e7f2582a1467cdededf871c8ecd3eb72fa778c666f9fa7c9deb98d0c"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -race -v -count=1 -run '^TestObservers(MissingAtStart|MissingAfterGap|ListFailure|ListRelease)$' ./internal/herdr | awk '{print} /^--- PASS: TestObservers(MissingAtStart|MissingAfterGap|ListFailure|ListRelease) /{if(!seen[$3]++)n++} END{exit n!=4}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:879e98e6742229e6e555efaedbd71e67437a0c0d65365bd684c264191d6a54bf",
+          "duration_ms": 2559
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T02:14:33Z"
     }
   }
 }

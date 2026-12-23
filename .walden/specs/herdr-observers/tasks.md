@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:09:53Z
+last_modified: 2026-12-23T02:14:33Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -55,7 +55,7 @@ A step without `covers` is a regression check that already passes. In each task 
     - command: ["bash", "-o", "pipefail", "-c", "go test -v -count=1 -run '^TestCore(LocalTerminalProjection|ControlTargetFence|SubscriptionTranscript|ObservationOccurrences)$' ./internal/herdr | awk '{print} /^--- PASS: TestCore(LocalTerminalProjection|ControlTargetFence|SubscriptionTranscript|ObservationOccurrences) /{if(!seen[$3]++)n++} END{exit n!=4}'"]
       expect_output: "--- PASS: TestCoreObservationOccurrences ("
 
-- [ ] 2. Tell a terminal that left the filter from one that ended
+- [x] 2. Tell a terminal that left the filter from one that ended
   - Requirements: `R1.AC19`, `NFR2`, `C3`
   - Design: Architecture (A terminal that left the filter), Failure Modes And Tradeoffs, Verification Plan (`V1`)
   - Notes: In `internal/herdr/feed.go`, `Follow` asks for one complete list on a second connection, with a limit of 10 seconds on the clock that it already receives, in exactly two cases. The first answer lacks a registered address: this holds for `serve` as for a wait, although the stream has never seen that worker. The replacement after missed events lacks a terminal that this stream has seen live: here, and only here, a worker that the stream has never seen sends no list. A reserved launch has no address and counts in neither case. A normal start and a normal replacement send no list. A record found by the list is unverified. An address that is not found is absent, as today. A fact of the stream wins over the list, also one that arrives while the list is pending: drive both orders on a barrier. A list that fails, that holds a malformed record of a foreign terminal, or that never answers makes only the missing workers unverified. No healthy worker is suspended, and the stream goes on: prove it with an event of another worker after the failure. Closing the feed while the list is pending ends both connections. The in-memory Core sends no event when a label exits the filter, so the check publishes it. Do not change the lines of `internal/herdr/observe.go` that `tests/core-sensitivity.sh` looks for.
