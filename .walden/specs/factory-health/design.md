@@ -128,45 +128,63 @@ When its holder closed `integration` again after that review, without a new one,
 
 ### Lines and names
 
-A line is a list of parts. A part is fixed text, a count, or a name: an item id, a holder, a repository. The text cuts only names, with `…`, to what the 100 characters leave after the fixed parts; two names share it, and one that needs less leaves the rest to the other. The page prints names and counts in full and lets them wrap. In a name, line breaks and control characters become spaces. The page escapes every part.
+A line is a list of parts. A part is fixed text, a count, or a name: an item id, a holder, a repository. The text cuts only names, with `…`, to what the 100 characters leave after the fixed parts; the names of a line share it, and one that needs less leaves the rest to the others. The page has the same lines with the names in full, and lets them wrap. A count has all its digits in both. In a name, line breaks and control characters become spaces. The page escapes every part.
 
-`NFR1` holds for every count and every age, so the budget does not rest on a largest expected number. A line is written in full while it fits. One rule covers the rest, in the text only:
+`NFR1` holds for every count and every age, so the budget does not rest on a largest expected number, and no count is rounded. The lines of The section are the ordinary form. A line has room when its fixed parts, with its counts, leave at least 8 characters for each name (or the name itself, when it is shorter) and do not pass 100 characters. When a count leaves no room, the words that say what the counts are stand once, in a key, and the counts stand in rows:
 
-> When the fixed parts of a line, with its counts in full, leave less than 8 characters for each name (or less than the name, when it is shorter), or pass 100 characters, the line takes its **short form**. Each count of 1,000 or more is written in whole thousands, millions and so on, rounded down, with the unit `k`, `M`, `G`, `T`, `P` or `E`. A list of severities has spaces in place of its commas.
+- **An item** takes rows when one of its ordinary lines has no room. All its lines change together, and they are still three at most:
+  1. the id, the last result, and the open step with its age, holder and state, or `diagnostic reported`;
+  2. `fixes` with its three counts, `code not reviewed` when it applies, and the subject of the last review;
+  3. the four counts of open findings, and `before last fixes` when it applies. With nothing open it is `no finding open`, and without a review there is no third row.
+- **The integration** takes a row when its ordinary line has no room: `integration: ` and the four counts. The age of its review, and `reclosed`, go to the end of the line of the round step closed last, which stands right above it. When that step is the integration itself, closed by its holder, `without a review; review <age> ago` says both. When it was closed by that review, the age is already there.
+- **The items of the round** break after the active ones, and the words stay. `NFR1` sets no number of lines for them.
 
-A count in the short form has at most four characters, whatever its size: `999k` comes before `1M`, and the largest integer of Go is `9E`. Every severity, word and age stays. The unit is what tells the reader that the count is rounded: `12k` is 12,000 to 12,999. Full digits for every count are not possible: four counts of 19 digits and the four severities, with a space between them, already take 103 characters. The page has no such budget and prints every count in full, as it does with names. A question number is a name for one question and not a count, so it is never rounded.
+In a row the counts have all their digits, stand in the fixed order of the key with `/` between them, and a zero is written. The two keys come right after the items of the round, each only when a row below uses it. The choice is made once, before the text and the page are written, so both have the same rows. These are the keys and the lines of a round where the integration and an item take rows. The waits, between the keys and the round step, are left out here:
 
-These are the widest lines, measured with a script that renders the words of this design. The oldest age that the clock of Go can give is `106751 d 23 h`, 13 characters where `23 h 59 min` has 11:
+```text
+  key of fixes: after round 0/after code review/before any review
+  key of open findings: blocker/major/minor/nit
+  round step closed last: test, 5 h 4 min ago; integration reclosed, review 23 h 59 min ago
+  integration: 10001/10002/10999/12000
+  payments: design closed 27 min ago; fixes 4 min, demo-spec, open
+   fixes 3/0/12; code not reviewed; round 0 on requirements
+   1234567890/0/9876543210/456789 before last fixes
+```
 
-| Line | Fixed characters, counts of 2 digits, `23 h 59 min` | counts of 4 digits, `23 h 59 min` | short form, oldest age | Then left for each name, at least |
-| --- | --- | --- | --- | --- |
-| items of the round | 87 | 99 | 99 | no name |
-| item, last result | 88 | 92 | 94 | 6 |
-| item, merged in a repository | 77 | 81 | 83 | 8 |
-| item, step, not reviewed, corrections without a review | 89 | 91 | 93 | 7 |
-| item, findings of all severities, `before last fixes` | 91 | 99 | 96 | no name |
-| integration reclosed, findings of all severities | 91 | 99 | 98 | no name |
-| wait of a stopped step, with the time since resume | 89 | 89 | 93 | 7 |
-| wait of a stopped round step, with the time since resume | 95 | 95 | 99 | no name |
-| wait of a merge, with the time since resume | 73 | 73 | 77 | 11 |
-| wait of a question, with the time since resume | 77 | 79 | 98, with a number of 19 digits | 2 |
-| wait of a round question, with the time since resume | 79 | 81 | 100, with a number of 19 digits | no name |
-
-So no line passes 100 characters. This is a round with more than a hundred open findings of each severity, 95 characters a line and nothing shortened:
+The ordinary line with those findings of `payments` would have 101 characters. With `45678` nits it has 100, and the item keeps its ordinary lines. Counts of more than a hundred for each severity keep them too, at 95 characters a line:
 
 ```text
   integration reclosed, review 23 h 59 min ago: 120 blocker, 118 major, 131 minor, 104 nit open
     round 0 on requirements: 120 blocker, 118 major, 131 minor, 104 nit open, before last fixes
 ```
 
-With 10,000 of each, both lines would take 103 characters in full. In the short form they take 92:
+These are the widest lines, measured with a script that renders the words of this design. The largest count of Go has 19 digits. The oldest age that its clock can give is `106751 d 23 h`, 13 characters where `23 h 59 min` has 11, and `time unknown` is shorter than it.
 
-```text
-  integration reclosed, review 23 h 59 min ago: 10k blocker 10k major 10k minor 10k nit open
-    round 0 on requirements: 10k blocker 10k major 10k minor 10k nit open, before last fixes
-```
+| Ordinary line | Fixed characters, counts of 2 digits, `23 h 59 min` | counts of 4 digits, `23 h 59 min` |
+| --- | --- | --- |
+| items of the round | 87 | 99 |
+| item, last result | 88 | 92 |
+| item, merged in a repository | 77 | 81 |
+| item, step, not reviewed, corrections without a review | 89 | 91 |
+| item, findings of all severities, `before last fixes` | 91 | 99 |
+| integration reclosed, findings of all severities | 91 | 99 |
 
-`time unknown` keeps the budget too: it is shorter than the oldest age.
+| Row, or line without a count | Fixed characters, counts of 19 digits, oldest age | Then left for each name, at least |
+| --- | --- | --- |
+| items of the round, first and second line | 92, 100 | no name |
+| item, last result and open step | 84 | 8 |
+| item, merged in a repository, and open step | 73 | 9 |
+| item, fixes, not reviewed, subject | 94 | no name |
+| item, findings, `before last fixes` | 100 | no name |
+| round step closed last, with the review of the integration | 100 | no name |
+| integration, findings | 94 | no name |
+| wait of a stopped step, with the time since resume | 93 | 7 |
+| wait of a stopped round step, with the time since resume | 99 | no name |
+| wait of a merge, with the time since resume | 77 | 11 |
+| wait of a question, with the time since resume | 98, with a number of 19 digits | 2 |
+| wait of a round question, with the time since resume | 100, with a number of 19 digits | no name |
+
+So no line passes 100 characters, with every count, severity and age in full. The second row of an item rests on one fact of the log: an item whose code is not reviewed has no fixes after a code review, so that count is `0` whenever `code not reviewed` is there.
 
 `web.Age` formats minutes in the form of `factory-status#R10.AC4`. That part moves to a function in `internal/status` that both use, and `Age` keeps its results.
 
@@ -178,13 +196,13 @@ With 10,000 of each, both lines would take 103 characters in full. In the short 
 
 ### The page
 
-The section is a `block wide` after Items, so the grid and its three breakpoints stay. It is a list with the style of the resources: one entry for each line of the round, and one for each item with its lines inside. Names are bold. No colour marks a state, and no line is reachable only through colour, a tooltip or a fold. Long names break anywhere. A `Data` without Health, which only a test builds, has no section.
+The section is a `block wide` after Items, so the grid and its three breakpoints stay. It is a list with the style of the resources: one entry for each line of the round, and one for each item with its lines inside. Names are bold. No colour marks a state, and no line is reachable only through colour, a tooltip or a fold. Long names and rows of counts break anywhere. A row has at most 79 characters without a space, fewer than the repository name of 200 that `R5.AC2` measures. A `Data` without Health, which only a test builds, has no section.
 
 ### The other texts
 
 - `references/running.md`, section 1, gets this paragraph after the one on `--for assistant`:
 
-  > **Health.** `bin/factory status` and the page of `bin/factory view` have a section Health, read from the event log alone: who has the next move and for how long, what each item last produced, how many fixes it had after round 0 and after a code review, what its last review and that of the integration left open, and the round step closed last. Whether an agent works changes nothing there. A wait is a fact and not a fault: the orchestrator can hold a step back for an item that depends on another one, and the log does not say why. A closed step is a result and not always a success: its closing line says which. The time next to an open step counts from its assignment, and that of a wait from the event that made it due. `before last fixes` means that no review has followed the last fixes, so the findings can be corrected already. `reclosed` means that the integration was closed again after that review and not reviewed again. In a line that has no room for its counts, those of 1,000 or more are rounded down and have a unit, such as `12k` for 12,345, and the page has them in full. Nobody is named for a finding, because the log does not say who has its correction now. Items merged after a delivery are counted as `integrated since`, and no second delivery is shown as due. When a line of the log is damaged, Health says that it is unknown until the log is repaired.
+  > **Health.** `bin/factory status` and the page of `bin/factory view` have a section Health, read from the event log alone: who has the next move and for how long, what each item last produced, how many fixes it had after round 0 and after a code review, what its last review and that of the integration left open, and the round step closed last. Whether an agent works changes nothing there. A wait is a fact and not a fault: the orchestrator can hold a step back for an item that depends on another one, and the log does not say why. A closed step is a result and not always a success: its closing line says which. The time next to an open step counts from its assignment, and that of a wait from the event that made it due. `before last fixes` means that no review has followed the last fixes, so the findings can be corrected already. `reclosed` means that the integration was closed again after that review and not reviewed again. When very large counts leave no room for their words, they stand in rows such as `3/0/12`, with all their digits, and a key above says what each place counts. Nobody is named for a finding, because the log does not say who has its correction now. Items merged after a delivery are counted as `integrated since`, and no second delivery is shown as due. When a line of the log is damaged, Health says that it is unknown until the log is repaired.
 
   Its sentence "Default output, `--for operator`, and `--json` format 1 stay unchanged" becomes "The default output and `--for operator` do not have that section, and `--json` format 1 has neither it nor Health."
 - `README.md` names the section in what `status` and the page show, after "the items with who holds each and what it waits for": "Health, which says who has the next move and what each item last produced". "`bin/factory status --json` prints the same facts as data" becomes "prints them as data, without Health".
@@ -198,7 +216,7 @@ The section is a `block wide` after Items, so the grid and its three breakpoints
 | `internal/status/status.go` | `review-convergence` | merged into this branch at `eda275b`. Nothing here uses its attention line |
 | `internal/status/status.go`, `format.go`, `internal/web/page.go`, `references/running.md`, `README.md` | `herdr-observers` | that one first. This design was read against its branch at `32412b2` and is not merged with it. In `README.md` that one changes another paragraph |
 | `references/running.md`, `README.md`, `internal/status/pending.go` | `launch-safety` | either. Different sections of the two texts. That item moves the test for a closed round, which Health uses, from `pending.go` to `internal/round`, in a commit of its own. The second one merged calls it where it then is |
-| `internal/round/progress.go` | `active-supervision` | this one first. `Moves` is there for it to use, and its text on who has the move after a round step has to follow `R3.AC8` |
+| `internal/round/progress.go` | `active-supervision` | this one first. That item has its own rule for who has the move after a round step, and compares the two (its `C3`). `Moves` is there if it wants it, and nothing here binds its text |
 
 What depends on `herdr-observers`: only the number of `R4.AC3`. A worker that it refuses because it is kept or unverified has the state `?` and counts as unknown, and a lost or replaced one is `not running` and does not. If it gives those another state, the number changes and this code does not. The rest is neighbouring text: it adds unexported and `json:"-"` fields to `Agent` and lines after `closed :=`, and Health is computed at the end of `Read`, away from them. If its agent states or the signature of `coreAgents` move, nothing of Health does.
 
@@ -229,7 +247,7 @@ What depends on `herdr-observers`: only the number of `R4.AC3`. A worker that it
 | An age in Health and the one on a question's card can differ by a minute | accepted. The card subtracts two times already cut to the minute, and its contract stays. In Health, text and page use one calculation |
 | An item kept back on purpose shows a wait | stated in `running.md`. The log has no reason to print |
 | An item left in `queued` hides the wait of `R3.AC8` | accepted in the requirements. The number of queued items and the round step closed last stay visible |
-| A count in the short form is rounded down, so the numbers of that line no longer add up exactly | accepted. It happens only when the full line does not fit, the unit shows it, and the page has the count in full |
+| In a row the place of a count is its only label | accepted. It happens only when the words leave no room, the key says the order, and a zero keeps its place. The tests use counts that all differ, so that two swapped ones fail |
 | Two ids with the same beginning look the same when a line is cut | only in the widest lines, at 8 characters or more with ages up to `23 h 59 min` and a question number of up to 15 digits. The page has them in full |
 | `git` runs once more for each repository of a `ready` or `integrated` item with a code review | accepted: one local process, only for those items |
 | `quietCommits` has the same way up to an outer repository | left as it is. The requirements put that check out of scope, with the reason |
@@ -245,8 +263,9 @@ Tests are in Go, with fixed logs, a fixed clock and the stand-in Core of the rep
 | --- | --- |
 | Section of the text | the output of `FormatText` after `Read` on a log, line by line |
 | Real events | the commands `item add`, `assign`, `done`, `blocked`, `review submit`, `ask`, `answer`, `approve`, `merge`, `hold` and `resume` run on a fixture with a clock, and `factory status` is read after each. It shows that Health reads what the commands write, and not only what a test writes |
-| Page | the HTML that the handler gives for the same folder and clock. The section without its tags has the lines of the text, in order. The logs of this comparison leave every line of the text in full |
-| Widths | every line, given its values directly and with no large log: counts of 12, 120, 999, 1,000, 9,999, 10,000, 999,999, 1,000,000 and the largest integer, alike and mixed; ages of `23 h 59 min`, `106751 d 23 h` and `time unknown`; names of 1 and 64 characters and a repository of 200 outside ASCII. At most 100 characters, with every severity and age, and each count in full or in the short form. The two pairs of examples in Lines and names are expected values, and the lines with 9,999 at `23 h 59 min` stay in full. The page has 12,345 in full where the text has `12k`. The findings of more than 100 for each severity come from review events in the log, for an item and for the integration. A question and a note of nearly 65,536 bytes change nothing |
+| Page | the HTML that the handler gives for the same folder and clock. The section without its tags has the lines of the text, in order. The logs of this comparison leave every name of the text in full |
+| Widths | every line, given its values directly and with no large log: counts of 12, 120, 9,999, 10,000 and the largest integer, alike and mixed; ages of `23 h 59 min`, `106751 d 23 h` and `time unknown`; names of 1 and 64 characters and a repository of 200 outside ASCII. At most 100 characters, at most three lines for an item, and every severity and age. The lines with 9,999 at `23 h 59 min` stay ordinary where the names are short. The findings of more than 100 for each severity come from review events in the log, for an item and for the integration. A question and a note of nearly 65,536 bytes change nothing |
+| Rows | the two examples of Lines and names are expected values, written by hand: four different counts for the integration, four with a zero for the item, three with a zero for its fixes. Also 100 and 101 characters, on both sides of the change; 10,001 and 10,999 blockers, which give different rows; two neighbours swapped, which do too; the keys, each present only with a row that uses it; an item without a review, one with nothing open, and the integration closed last by its holder. The page gives the same rows, digit for digit |
 | Unknown | a damaged line, a cut line, a file in place of the lock folder, a folder without permission, worktrees without a link and with a broken one, inside another repository |
 | Read-only | names, sizes and times of every file of the folder before and after, with the log lock held during the reading |
 | Existing contracts | the present tests of `status`, `web`, `serve`, telemetry and the commands, unchanged, and the 13 keys of format 1 with Health present |
@@ -270,11 +289,11 @@ Mode: review of the drafted design. Language: Go 1.22, standard library, tests w
 | `R1.AC3` | item in `design`, `verify` blocked later than it was assigned, holder working and free; `verify` closed; `test` and `verify` open together, assigned in both orders and read 50 times | step line and round lines | worked example: `open`, `blocked`, time from the assignment and not from the block; no line for `verify` once closed; `test` before `verify` in every reading | example | inner loop | none |
 | `R1.AC4` | one log, four states of the stand-in Core | all lines of Health, and the Agents section | invariant: the first are equal, the second are not | example, the four states are the whole domain | inner loop | none |
 | `R1.AC5` | `integration` closed at 10:00, read at 15:04; then notes, a merge, `test` open and closed | round line | value of the criterion: `5 h 4 min` | example | inner loop | none |
-| `R2.AC1` | sequence of the check, a second holder, a correction without a review | item line | value of the criterion: 1 and 2 | example | inner loop | none |
-| `R2.AC2` | two reviews, one closing a major; a finding left | findings line | value of the criterion | example | inner loop | none |
+| `R2.AC1` | sequence of the check, a second holder, a correction without a review; three different counts in a row, one of them zero | item line, and the row with its key | value of the criterion: 1 and 2 | example | inner loop | none |
+| `R2.AC2` | two reviews, one closing a major; a finding left; four different counts in a row, one of them zero | findings line, and the row with its key | value of the criterion | example | inner loop | none |
 | `R2.AC3` | never reviewed; clean round 0; clean code review | step line and findings line | worked example: three texts | example | inner loop | none |
 | `R2.AC4` | review, closed `fixes`, then a review that closes the major and one that does not | mark on the findings line | worked example | example | inner loop | none |
-| `R2.AC5` | the two logs of the check. Never reviewed, nothing open, one blocker open. The last two again after a merge and an `integration` closed by its holder. Then a review, `finding.closed` and a finding left. An item with an open major of its own next to the blocker of the integration | integration line and the item's findings line, in the text and on the page | value of the criterion, and three texts that differ; the blocker is not among the item's findings, nor the major in the number of the integration | example | inner loop | none |
+| `R2.AC5` | the two logs of the check. Never reviewed, nothing open, one blocker open. The last two again after a merge and an `integration` closed by its holder. Then a review, `finding.closed` and a finding left. An item with an open major of its own next to the blocker of the integration. Four different counts in a row | integration line and the item's findings line, in the text and on the page | value of the criterion, and three texts that differ; the blocker is not among the item's findings, nor the major in the number of the integration | example | inner loop | none |
 | `R3.AC1` | closed step while another agent works; approval, blocking and other answers, hold and resume; `queued` item with an approval | wait line | worked example, fixed clock | example | inner loop | none |
 | `R3.AC2` | blocked, paused, `verify`, `test`; answer at 16:16, read at 16:17; question of another item and of none | wait line | value of the criterion: 1 min | example | inner loop | none |
 | `R3.AC3` | questions to both audiences, with each `--for`; of a dropped item; not blocking | wait line, and absence of the question's text | worked example | example | inner loop | none |
@@ -308,7 +327,7 @@ Every symbol that changes is exercised today: `movedAfterReview` by the tests of
 | `R3` | The moves; the replay for `R3.AC8`. Tests on logs, in both orders, and with the real commands |
 | `R4` | Unknown in the other sections; the damaged log in The section. Tests that provoke each failure |
 | `R5` | Lines and names; The page. Comparison of page and text; measurement in a browser |
-| `NFR1` | Lines and names, with the short form that bounds a line for every count. Test of the widest lines, and at most three lines for an active item |
+| `NFR1` | Lines and names, with the rows that keep every count exact and every line within 100 characters. Tests of the widest lines and of the rows, and at most three lines for an active item |
 | `NFR2` | `Health` gets events, state, close marker and clock, and nothing else. Read-only test with the log lock held |
 | `NFR3` | The words of The section, and the page without a colour for a state. Test of the exact lines |
 | `C1` | `json:"-"` on the new fields, and the unchanged `web.Reader`. Test of the 13 keys, present header tests |
