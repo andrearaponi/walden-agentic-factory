@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-23T22:08:58Z
+last_modified: 2026-12-23T22:16:28Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -89,7 +89,7 @@ The approved design holds the rule, the last step, the order between a start and
 
 **Order.** Tasks 1 and 2 close the ways to send that a person or a worker types; the service follows in task 6 and the export of `close` in task 8. Task 3 closes the starts that nobody agreed to, tasks 4 to 7 what a start stores and when it counts, task 8 the end of the round, task 9 the texts and the whole. The existing tests pass at each hand-over (Where a test runs). Until a start stores a choice (task 5), the tests write the stored choice by hand, in the form that the design gives.
 
-- [ ] 1. Read the records, judge a choice, and let `init` write no answer
+- [x] 1. Read the records, judge a choice, and let `init` write no answer
   - Requirements: `R3.AC6`, `R3.AC12`, `NFR1`, `C1`, `C4`
   - Design: The records and the rule, The stored choice, Init, Verification Plan
   - Add `internal/round/records.go`, `consent.go` and `planyes.go`, with the reading of `state/telemetry-choice/active.json`, and change `internal/setup/round.go`. The records say nothing yet about `state/closed`: task 3 adds that with a call of `round.Closed`, and no answer of tasks 1 and 2 needs it. Nothing calls the rule yet but `init`, which uses the function that says whether a line reads as a yes.

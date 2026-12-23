@@ -70,6 +70,20 @@ func runRound(opts Options, skillDir string) error {
 	templatesDir := filepath.Join(skillDir, "assets", "factory")
 	created, kept, taken, added := 0, 0, 0, 0
 
+	// A yes is an operator's answer for one round, so init writes none,
+	// wherever the plan of the round comes from.
+	unanswerPlan := func(rel string, data []byte) []byte {
+		if rel != "PLAN.md" {
+			return data
+		}
+		template, _ := os.ReadFile(filepath.Join(templatesDir, "PLAN.md"))
+		out, left := withoutYes(data, fill(template, absDir, name, prefixVal))
+		if left {
+			fmt.Fprintln(opts.Stderr, "factory-init: PLAN.md: a yes for telemetry was left out: the operator answers for each round, under ## Goal")
+		}
+		return out
+	}
+
 	err = filepath.WalkDir(templatesDir, func(src string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -101,7 +115,9 @@ func runRound(opts Options, skillDir string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		if err := putFile(chosen, dst, absDir, name, prefixVal); err != nil {
+		if err := putFile(chosen, dst, absDir, name, prefixVal, func(data []byte) []byte {
+			return unanswerPlan(rel, data)
+		}); err != nil {
 			return err
 		}
 		created++
@@ -139,7 +155,9 @@ func runRound(opts Options, skillDir string) error {
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return err
 			}
-			if err := putFile(src, dst, absDir, name, prefixVal); err != nil {
+			if err := putFile(src, dst, absDir, name, prefixVal, func(data []byte) []byte {
+				return unanswerPlan(rel, data)
+			}); err != nil {
 				return err
 			}
 			added++
@@ -455,7 +473,53 @@ func productCommitInfo(absProduct string) string {
 	return commit
 }
 
-func putFile(src, dst, factoryPath, roundName, prefixVal string) error {
+// fill replaces the placeholders of a template file.
+func fill(data []byte, factoryPath, roundName, prefixVal string) []byte {
+	if isBinary(data) {
+		return data
+	}
+	data = bytes.ReplaceAll(data, []byte("{{FACTORY}}"), []byte(factoryPath))
+	data = bytes.ReplaceAll(data, []byte("{{NAME}}"), []byte(roundName))
+	return bytes.ReplaceAll(data, []byte("{{PREFIX}}"), []byte(prefixVal))
+}
+
+// withoutYes puts a line without an answer in place of every line of a plan
+// that reads as a yes, and keeps its line end. The new line is the Telemetry
+// line of the template while that one is untouched, and off otherwise.
+func withoutYes(plan, template []byte) ([]byte, bool) {
+	unanswered := round.TelemetryLabel + " off"
+	for _, line := range strings.Split(string(template), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		value, ok := strings.CutPrefix(line, round.TelemetryLabel)
+		if !ok {
+			continue
+		}
+		_, _, yes := round.ReadsAsYes(line)
+		if strings.HasPrefix(strings.TrimSpace(value), "<") && !yes && !strings.Contains(value, "://") {
+			unanswered = line
+		}
+		break
+	}
+
+	lines := strings.Split(string(plan), "\n")
+	left := false
+	for i, line := range lines {
+		text, crlf := strings.CutSuffix(line, "\r")
+		if _, _, yes := round.ReadsAsYes(text); !yes {
+			continue
+		}
+		lines[i], left = unanswered, true
+		if crlf {
+			lines[i] += "\r"
+		}
+	}
+	if !left {
+		return plan, false
+	}
+	return []byte(strings.Join(lines, "\n")), true
+}
+
+func putFile(src, dst, factoryPath, roundName, prefixVal string, edit func([]byte) []byte) error {
 	info, err := os.Stat(src)
 	if err != nil {
 		return fmt.Errorf("%s could not be read from %s: %w", dst, src, err)
@@ -464,11 +528,7 @@ func putFile(src, dst, factoryPath, roundName, prefixVal string) error {
 	if err != nil {
 		return fmt.Errorf("%s could not be read from %s: %w", dst, src, err)
 	}
-	if !isBinary(data) {
-		data = bytes.ReplaceAll(data, []byte("{{FACTORY}}"), []byte(factoryPath))
-		data = bytes.ReplaceAll(data, []byte("{{NAME}}"), []byte(roundName))
-		data = bytes.ReplaceAll(data, []byte("{{PREFIX}}"), []byte(prefixVal))
-	}
+	data = edit(fill(data, factoryPath, roundName, prefixVal))
 	mode := fs.FileMode(0o644)
 	if info.Mode()&0o111 != 0 {
 		mode = 0o755
