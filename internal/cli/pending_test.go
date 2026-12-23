@@ -1598,3 +1598,19 @@ func TestPendingNFR1(t *testing.T) {
 		t.Errorf("the assistant outside Core: %q", got)
 	}
 }
+
+// A review of the integration does not end a wait of the assistant: only the
+// reading at its end shows that review.
+func TestPendingR3AC6(t *testing.T) {
+	f := waiting(t)
+	f.give(0, "", "wf-reviewer", "integration")
+	wait := f.start(noPane, "--limit", "60")
+	review := f.reviewed(1, "", "blocker")
+	wait.advance(60 * time.Second) // clock-bound
+	if r := wait.result(); r.code != 0 || !strings.HasPrefix(r.stdout, "nothing new after 60 s\n") {
+		t.Fatalf("the wait at its limit: %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if got := f.open(noPane); !slices.Equal(got, []int64{review}) {
+		t.Errorf("open for the assistant: %v, want %d\n%s", got, review, f.pending(noPane))
+	}
+}

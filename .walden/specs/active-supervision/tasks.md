@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T14:51:35Z
-last_modified: 2026-12-23T15:13:00Z
+last_modified: 2026-12-23T15:21:58Z
 approved_fingerprint: sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509
 source_design_approved_at: 2026-12-23T14:25:26Z
 source_design_fingerprint: sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58
@@ -117,7 +117,7 @@ The approved design holds the table of moves, the look at a wait, the text of th
       timeout: 5m
       covers: ["R3.AC1"]
 
-- [ ] 4. Document how to come back, and follow it once
+- [x] 4. Document how to come back, and follow it once
   - Requirements: `R3.AC4`, `R3.AC5`, `R3.AC6`, `C4`, `C5`
   - Design: Coming back, Waking, The texts, Verification Plan
   - Change the role with the texts above, and `assets/factory/PLAN.md`, `SKILL.md`, `references/running.md` and `references/lessons.md` as "The texts" of the design says. Add `pending` to the recipe on pending hand-offs of `.agents/skills/verify-factory` and to the two lists that name its commands. Every sentence that `slim-review` and `herdr-observers` fix stays word for word.

@@ -199,6 +199,85 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-23T15:13:00Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:170ac17030e3dac3d9a35d8cce54836fabfac0a59f83ba2f70c346d74fdf57f5",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:fb504ce78d752b0516d07fc36905815e294ce48a37159ff69e565ead0fdf703f"
+      },
+      "requirements_fingerprint": "sha256:986fc4ecaf5076fe6f4d2bd26fe386d3a99cfc6493d0c65826dcf7734df05926",
+      "design_fingerprint": "sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58",
+      "tasks_fingerprint": "sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509",
+      "code_identity": "sha256:fb504ce78d752b0516d07fc36905815e294ce48a37159ff69e565ead0fdf703f",
+      "tree": {
+        "commit": "5aa253a68bdf320010277adc3a1a7508c30e4736",
+        "paths": {
+          ".agents/skills/verify-factory/SKILL.md": "100644:cb45795a181612e9c8a47d2305b8b8e29632cc06",
+          ".agents/skills/verify-factory/features/README.md": "100644:1590dca9d46465f3103a1e59d1c7fd064bc43dc7",
+          ".agents/skills/verify-factory/features/pending-handoffs.md": "100644:2987e60c2ad77ee5dc96dbcc905d6b2cc635a99f",
+          "SKILL.md": "100644:d6ed948b190dc9df7e803f58095fac14579bea3f",
+          "assets/factory/PLAN.md": "100644:ad382275e370686518d7eabda2300a143cf2cf22",
+          "assets/factory/roles/orchestrator.md": "100644:50c1862efbf619f884f2280ca36e70ef53e1748d",
+          "internal/cli/pending_compiled_test.go": "100644:7701b2fbf0e93ed49c72a25dc0ea2684f23795d1",
+          "internal/cli/pending_test.go": "100644:3cb879618d22d4050b18552e64cb862129622c67",
+          "internal/setup/pending_test.go": "100644:cf3af0c8d9144beff703830c9ffde4c26ac4c501",
+          "references/lessons.md": "100644:b7702c567ece282b26f4f8acccb55d2be1383e14",
+          "references/running.md": "100644:2892e76a5138003ccaf416f793ef679915c40cb5"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C4": "sha256:a3b05dc186ae7c61c4c638a44dd91635fef43d53e0d8f7222f1c6245c5336533",
+          "C5": "sha256:6764180cec803d0538ba1f98309d8f38096f73dcfc729aba7d1455dbb25574e7",
+          "R3.AC4": "sha256:4bbd0f3046f4cf5736622e59b9db1a8f8d825399f6e8aad61da35d87591a86a9",
+          "R3.AC5": "sha256:467d22f23fa2d15d216a82ac66d24db4b33bb048914160e3dd11140043970319",
+          "R3.AC6": "sha256:c636f5e2505a27b9a81525e2e201c13e1448890028b404c771b319d0bfbdf34c"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestPending(TextsR3AC[456]|TextsC5|R3AC6)$' ./internal/setup ./internal/cli | awk '{print} /^--- PASS: TestPending(TextsR3AC[456]|TextsC5|R3AC6) /{if(!seen[$3]++)n++} END{exit n!=5}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:baed76d8466bd373524989739edde1c30b662e2f277189f2079cd5327606823f",
+          "duration_ms": 1037
+        },
+        {
+          "command": [
+            "go",
+            "test",
+            "-v",
+            "-count=1",
+            "-timeout",
+            "240s",
+            "-run",
+            "^TestPendingOrder$",
+            "./internal/cli"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:f0c6c8aadc9cf52f3849f6712cfe41971c5494db270a145793f628b18ceacba4",
+          "duration_ms": 7721
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T15:21:58Z"
     }
   }
 }
