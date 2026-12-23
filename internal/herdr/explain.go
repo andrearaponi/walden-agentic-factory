@@ -56,6 +56,21 @@ func NextStep(name string, c Condition, ready bool) string {
 	return ""
 }
 
+// RemoveStep is the step of an operation that only needs the absence of a
+// worker. It is empty for every state that a removal cannot settle.
+func RemoveStep(name string, c Condition) string {
+	if c.State == Ended && c.Keep {
+		return fmt.Sprintf("Run `bin/factory agents remove %s`.", name)
+	}
+	return ""
+}
+
+// Removed is what stays to be known after the removal of a kept record: Core
+// can still bring the old terminal back, and the launch is retired.
+func Removed(name, address string) string {
+	return fmt.Sprintf("If Core brings the terminal %s of %s back, `bin/factory agents commands %s --old %s` prepares the commands that look at it and end it.", address, name, name, address)
+}
+
 // ownStep is what a worker reads when its own command is refused.
 func ownStep(name string, c Condition, ready bool) string {
 	switch c.State {

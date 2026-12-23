@@ -48,7 +48,9 @@ func checkCoreAgents(ctx context.Context, f *round.Folder, opts Options, lockErr
 		s.reason = fmt.Sprintf("Herdr could not be asked whether the registered agents (%s) run: %s", strings.Join(s.recorded, ", "), cause)
 		return s
 	}
+	var causes strings.Builder
 	for _, name := range s.recorded {
+		before := len(s.unresolved)
 		switch view.Member(name).Presence {
 		case herdr.Absent, herdr.Finished:
 			// A foreign owner of the name is not this launch. An ended record
@@ -61,10 +63,20 @@ func checkCoreAgents(ctx context.Context, f *round.Folder, opts Options, lockErr
 		default:
 			s.unresolved = append(s.unresolved, name)
 		}
+		if len(s.unresolved) == before {
+			continue
+		}
+		c := view.Condition(name)
+		if cause := herdr.Cause(name, view.Member(name).Address, c); cause != "" {
+			fmt.Fprintf(&causes, ". %s", cause)
+			if step := herdr.RemoveStep(name, c); step != "" {
+				fmt.Fprintf(&causes, ". %s", strings.TrimSuffix(step, "."))
+			}
+		}
 	}
 	s.known = len(s.unresolved) == 0
 	if !s.known {
-		s.reason = fmt.Sprintf("unresolved Core registrations (%s); inspect them with bin/factory agents list", strings.Join(s.unresolved, ", "))
+		s.reason = fmt.Sprintf("unresolved Core registrations (%s); inspect them with bin/factory agents list", strings.Join(s.unresolved, ", ")) + causes.String()
 	}
 	return s
 }

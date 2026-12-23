@@ -217,6 +217,8 @@ func Remove(ctx context.Context, o Options, name string, force bool) error {
 		}
 	}
 	address := b.reg.Members[name].Address
+	condition := b.view.Condition(name)
+	keptRecord := condition.State == herdr.Ended && condition.Keep
 	if m.TakenBy != "" && m.TakenBy != address {
 		fmt.Fprintf(o.stderr(), "agents: %s now belongs to terminal %s; leaving that terminal alone\n", name, m.TakenBy)
 	}
@@ -262,6 +264,9 @@ func Remove(ctx context.Context, o Options, name string, force bool) error {
 		return err
 	}
 	fmt.Fprintf(o.stdout(), "removed  %s (terminal %s)\n", name, address)
+	if keptRecord {
+		fmt.Fprintln(o.stdout(), herdr.Removed(name, address))
+	}
 	emitLifecycle(b.folder.Dir, o, "remove", "INFO", name, nil, address)
 	return nil
 }

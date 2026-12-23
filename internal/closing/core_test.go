@@ -360,3 +360,49 @@ func TestObserversEndedKeptClose(t *testing.T) {
 		}
 	}
 }
+
+// unresolvedReason is the whole reason of version 0.10.0 for one unresolved
+// registration. A search of the tests found none that held it.
+const unresolvedReason = "unresolved Core registrations (wf-impl); inspect them with bin/factory agents list"
+
+func TestObserversClose(t *testing.T) {
+	const remove = "`bin/factory agents remove wf-impl`"
+	for _, k := range []struct {
+		name, cause string
+		change      func(*herdr.Terminal)
+	}{
+		{"kept", "keep is set on the terminal t1 of wf-impl", func(r *herdr.Terminal) { r.Keep = true }},
+		{"lost", "the program of wf-impl in its terminal t1 was lost, and Core may bring the terminal back", func(r *herdr.Terminal) { r.Reason = "signaled" }},
+		{"replaced", "the program in the terminal t1 of wf-impl is not the one that was registered", func(r *herdr.Terminal) { r.PID = 99 }},
+		{"unverified", "the terminal t1 of wf-impl could not be verified", func(r *herdr.Terminal) { r.PID = 0 }},
+		{"ended and kept", "the program of wf-impl has ended, and the record of its terminal t1 is still there because keep is set", func(r *herdr.Terminal) {
+			r.State, r.Status, r.Keep, r.FinishedMS = "finished", "", true, 52
+		}},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			ended := k.name == "ended and kept"
+			c := listedRound(t)
+			term := c.register(round.Ready)
+			k.change(&term)
+			c.core.Set(term)
+			c.close(0, "  nothing was removed: "+unresolvedReason+". "+k.cause)
+			c.checked(2)
+			said := c.out.String()
+			if strings.Contains(said, remove) != ended || !ended && strings.Contains(said, "agents remove") {
+				t.Fatalf("the step of a removal: %s", said)
+			}
+			if runGit(t, c.checkout, "branch", "--list", "feature") == "" {
+				t.Fatal("the branch is gone")
+			}
+			if !ended {
+				return
+			}
+			var out, stderr bytes.Buffer
+			team := agents.Options{Factory: c.dir, Herdr: c.core, Stdout: &out, Stderr: &stderr}
+			if err := agents.Remove(context.Background(), team, "wf-impl", false); err != nil {
+				t.Fatalf("remove: %v %s", err, stderr.String())
+			}
+			c.close(1, "removed, with its branch feature")
+		})
+	}
+}
