@@ -206,6 +206,8 @@ A reviewer reads the requirements of an item before their approval (round 0) whe
 - a constraint with no source;
 - an uncertainty, such as a cause that is not confirmed, a source that was not read, or an open choice on which the text rests.
 
+**What counts as a new system of verification:** a new verify skill, and every new harness as `{{FACTORY}}/skills/verification-design/SKILL.md`, "What a harness is", defines it. A stand-in whose answers follow the rules of a service is one. A fixed answer or a barrier in a test is none.
+
 A maintenance item is read in the same case, before anyone builds: the implementer writes what is asked, the risk and the comparison, and the reviewer reads that.
 
 **Stated, then checked.** The writer names the risks that apply, or says that none does and why: `Risks: none; no new part, no proposed dependency, no approved specification changed, all sources read`. "Low risk" says nothing. The orchestrator checks that against the text of the requirements in each worktree of the item, the sources and this list: a dependency that only the text of a second repository names counts too. It can add a risk, and removes none. When both find none, no reading is due.

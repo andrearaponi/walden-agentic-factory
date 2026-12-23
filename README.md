@@ -373,8 +373,8 @@ After a change, commit it and run `./install.sh` again: the script installs the 
 
 ## Credits
 
-The procedures and principles in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
+The procedures and principles in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`, except `verification-design`, which was written here and does not come from there. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). The procedures and principles in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.
+Apache-2.0. See [LICENSE](LICENSE). The procedures and principles in `assets/factory/skills/` that come from pstack stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.

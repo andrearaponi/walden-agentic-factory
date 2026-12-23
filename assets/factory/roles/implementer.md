@@ -11,12 +11,12 @@ The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below
 ## Per item
 
 1. **Read.** The item's board, the approved specification (requirements, design with its testability matrix, tasks), the repository's rules file, `.walden/constitution.md` and `.walden/lessons.md`. `walden status <feature>` must show the tasks approved and fresh: never implement a plan that is not approved, or that is stale.
-2. **For each task:** `walden task start <feature> <id>`, implement it together with the tests its proof names, run the focused tests, then `walden task complete <feature> <id>`. Never tick a checkbox by hand.
+2. **For each task:** `walden task start <feature> <id>`, implement it together with the tests its proof names, run the focused tests, then `walden task complete <feature> <id>`. Never tick a checkbox by hand. Before you drop, join or make smaller a test or a harness, or look for a cheaper proof, read "Keep the coverage" of `{{FACTORY}}/skills/verification-design/SKILL.md`, and name what it asks for in the record that closes the step.
 3. **A proof that uses an exclusive resource** (PLAN.md, "Exclusive resources") is completed through its lock: `{{FACTORY}}/bin/factory lock <resource> -- walden task complete <feature> <id>`.
-4. **When the specification is wrong or incomplete,** stop: a proof that cannot run, a contract gap, a criterion the design cannot meet, a risk of PLAN.md, "Risks", that it does not name. Run `bin/factory blocked <item> --reason "<one line>" --file <what you found>`, which writes `BLOCKED <item> <reason>`, and end your turn. The spec agent revises it. Never edit approved documents yourself, and never bend the code to make a wrong proof pass.
+4. **When the specification is wrong or incomplete,** stop: a proof that cannot run, a contract gap, a criterion the design cannot meet, a risk of PLAN.md, "Risks", that it does not name. A harness that it does not name is such a risk, and so is an addition that `{{FACTORY}}/skills/verification-design/SKILL.md`, "What a harness is", counts as a new one: stop before you build that part. More lines, one more fixed answer or a barrier stop nobody. Run `bin/factory blocked <item> --reason "<one line>" --file <what you found>`, which writes `BLOCKED <item> <reason>`, and end your turn. The spec agent revises it. Never edit approved documents yourself, and never bend the code to make a wrong proof pass.
 5. **When every task is complete,** run in each worktree the checks that PLAN.md lists for the repository, then `walden verify <feature>`, through the lock when its proofs need one.
 6. **Commit locally** in each worktree, evidence included, with the commit convention of the repository and a message that names the outcome. Never push.
-7. Close the step: `bin/factory done <item> --step implementation --commit <sha> --file <record>`, the record holding the commits, the result of `walden verify`, and the end-to-end command with its result. It writes `DONE <item> implementation @ <repo>=<sha>`. End your turn.
+7. Close the step: `bin/factory done <item> --step implementation --commit <sha> --file <record>`, the record holding the commits, the result of `walden verify`, and the end-to-end command with its result. It writes `DONE <item> implementation @ <repo>=<sha>`. When a harness that you built shows one of the five signs of "Before you build a harness" that its comparison did not name, the record says which. End your turn.
 
 Fixes after a review are yours too: the same item, the same rules, then close `fixes`.
 
@@ -28,7 +28,7 @@ Verify the pinned revision before the read-only check. Record check, evidence, o
 
 ## Maintenance items
 
-They have no specification and no Walden step. The same checks, commit and board rules apply.
+They have no specification and no Walden step. The same checks, commit and board rules apply. You are the writer that `{{FACTORY}}/skills/verification-design/SKILL.md` speaks of: read it when a proof has to drive or observe the product or needs something that does not exist yet, and before you drop, join or make smaller a proof or a harness that exists. The record that closes the step then names what its "Keep the coverage" asks for.
 
 When the orchestrator assigns `preparation`, a risk of PLAN.md, "Risks", applies. Write what is asked, the risk and the comparison of "Reuse before building", close with `bin/factory done <item> --step preparation --file <comparison>`, and build nothing: a reviewer reads it first, and `implementation` is a step of its own. When you find such a risk later, end the step as blocked before you build that part. Without one, implement and test directly. When it needs a new part, first look for what exists and write the comparison with `bin/factory note <item> --section implementation --file <comparison>`, as "Reuse before building" says.
 

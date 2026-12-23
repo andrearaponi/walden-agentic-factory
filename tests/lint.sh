@@ -921,4 +921,37 @@ if python3 -I tests/kept-instructions.py . > "$SCRATCH/kept.out" 2>&1
 then pass "the instructions for a kept worker and a window (herdr-observers R1.AC9 R1.AC17 R3.AC1 R3.AC2)"
 else fail "the instructions for a kept worker and a window" "$(cat "$SCRATCH/kept.out")"; fi
 
+# The rules on how an item is proven are one text, a procedure that the roles of the spec
+# writer, the reviewer and the implementer name by its path, and the list of risks leads to
+# its definition of a harness. A way that is lost leaves an agent to plan proofs without the
+# rules, and no command would notice.
+if python3 - > "$SCRATCH/proven.out" 2>&1 <<'PY'
+import os, sys
+
+PATH = "{{FACTORY}}/skills/verification-design/SKILL.md"
+TEXT = "assets/factory/skills/verification-design/SKILL.md"
+PLAN = "assets/factory/PLAN.md"
+ROLES = ["assets/factory/roles/%s.md" % role for role in ("spec", "reviewer", "implementer")]
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+bad = []
+for path in ROLES:
+    if PATH not in read(path):
+        bad.append("%s: no way to how an item is proven" % path)
+# Only the part "Risks" counts: the path elsewhere in the plan leads nobody from the list.
+section = read(PLAN).partition("\n### Risks\n")[2].partition("\n#")[0]
+if '`%s`, "What a harness is"' % PATH not in section:
+    bad.append("%s: no way from the list of risks to what a harness is" % PLAN)
+if not os.path.isfile(TEXT) or "\n## What a harness is\n" not in read(TEXT):
+    bad.append('%s: no part "What a harness is"' % TEXT)
+for line in bad:
+    print(line)
+sys.exit(1 if bad else 0)
+PY
+then pass "the roles and the list of risks lead to how an item is proven"
+else fail "the way to how an item is proven" "$(cat "$SCRATCH/proven.out")"; fi
+
 finish
