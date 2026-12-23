@@ -37,7 +37,8 @@ In this document:
 - an *active item* is one that has left `queued` and is not `integrated`, `delivered` or `dropped`. A `ready` item is active;
 - a *result* of an item is a `step.done`, a `review.round`, an `approval` or a `merge.done` of that item. An assignment, a note, a question, an answer, a block, a pause, a merge request and a commit are not results. A review that finds a blocker is one: the review was done;
 - a *correction* is a `fixes` step, from its assignment until it is closed, replaced by another step or dropped with its item. A second assignment of `fixes` before that belongs to the same correction. It is a correction *after round 0* or *after a code review* by the last review before its first assignment, as in `review-rework#R2.AC2`, and *without a review* when there was none;
-- a *wait* is a next move that somebody owes. Its *age* is the waiting age from the event that made the move due. When that event is earlier than the last resume time, the age since the resume stands next to it, as in `factory-status#R4.AC14`. A blocking question hands the move to its audience, and the answer hands it back: for an item, the move of the orchestrator is due from the event that `R3.AC1` or `R3.AC2` names, or from the last answer to a blocking question of that item when that is later. The answer to a question that did not block changes no age;
+- a *wait* is a next move that somebody owes. Its *age* is the waiting age from the event that made the move due. When that event is earlier than the last resume time, the age since the resume stands next to it, as in `factory-status#R4.AC14`. A blocking question hands the move to its audience, and the answer hands it back: for an item, the move of the orchestrator is due from the event that `R3.AC1` or `R3.AC2` names, or from the last answer to a blocking question of that item when that is later. The answer to a question that did not block changes no age. The move of `R3.AC8` is due from the event after which its conditions last became true: the closing of the round step, or a later one, such as the merge or the drop of the last item that was not settled;
+- a *settled item* is one that asks nothing more of the round for now: it is dropped, or it is `integrated`, `delivered` or a diagnostic that has reported (`R3.AC7`), with no open step and no wait of its own;
 - every time that Health gives as *how long*, an age included, has the form of `factory-status#R10.AC4`: `<m> min`, `<h> h <m> min` or `<d> d <h> h`, in the text and on the page. It is never negative. The ages of the other sections keep their form;
 - the *state* of an open step is one of the words `open`, `blocked` and `paused`. The log calls the first one working from the assignment on, also when its holder does nothing, so Health does not use that word.
 
@@ -47,9 +48,9 @@ A wait is a fact and not a fault. The orchestrator can hold back a step on purpo
 <!-- assumed: no threshold and no new attention line for a long wait. No source gives a limit, and `wait` and `serve` have their own for holders, questions and merge requests (source: factory-wait R4 and R5, factory-serve R3 and R4) -->
 <!-- assumed: programs do not get Health in `status --json`, because format 1 has exactly 13 keys (source: factory-status R3.AC1 and R4.AC7). A second format is a separate decision and is not ruled out -->
 <!-- assumed: the reading of a damaged log follows `factory metrics`, which gives no number for a damaged complete line and ignores a cut last line (source: factory-metrics R1.AC3 and R1.AC5) -->
-<!-- assumed: after a round step the assistant has the next move, because it does the merges and the delivery and asks for each round step (source: assets/factory/roles/orchestrator.md, "Integration, manual test and final verify"). A blocked `test` waits on the assistant too, who reads the tester's questions (source: assets/factory/roles/tester.md; references/running.md, section 4) -->
+<!-- assumed: after a round step the assistant has the next move, because it does the merges and the delivery and asks for each round step (source: assets/factory/roles/orchestrator.md, "Integration, manual test and final verify"). That move is due only when every item is settled: integration starts with two ready items, is repeated while others are still built, and sends fixes back to the items (source: SKILL.md, section 5; references/integration-and-delivery.md, section 1). A blocked `test` waits on the assistant too, who reads the tester's questions (source: assets/factory/roles/tester.md; references/running.md, section 4) -->
 <!-- assumed: a drop does not end the wait of a blocking question, because `status` goes on counting that question until it is answered -->
-<!-- assumed: R1.AC3 on round steps, R2.AC4, R3.AC8 and R4.AC4 are the writer's own additions, from the runs above and from reading the state function -->
+<!-- assumed: R1.AC3 on round steps, R1.AC5, R2.AC4, R3.AC8 and R4.AC4 are the writer's own additions, from the runs above and from reading the state function -->
 
 ### Impact On Existing Contracts
 
@@ -86,6 +87,8 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
    - Acceptance check: with an item in `design` and the round step `verify` blocked, both are there with their holders, the first as `open` and the second as `blocked`. Closing `verify` removes it as an open step. With its holder free, the first is still `open` and never `working`. The time is that of the assignment, whether its holder works or not.
 4. `R1.AC4` The system SHALL give the same Health for the same event log, close marker and clock, whatever Core reports about the agents.
    - Acceptance check: one log is read with all agents working, all free, one of unknown state, and Core not reachable. The Agents section differs each time and Health does not.
+5. `R1.AC5` WHEN a round step has been closed, the system SHALL show in Health the round step that was closed last and how long ago that was.
+   - Acceptance check: with `integration` closed at 10:00 and an item in `implementation`, Health at 15:04 gives `integration` and 5 h 4 min, and names nobody for it. Five notes, a merge and handing out `test` leave the step and its time as they are, and closing `test` replaces them. A round in which no round step was closed shows none.
 
 ### R2 Show corrections and what the last review left
 
@@ -122,8 +125,9 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
    - Acceptance check: with one wait of each kind, `hold`, `round.closed` and a regular file `state/closed` each remove all of them, and Health says that the round is paused or closed. A round that is both reads as closed. The facts of `R1` and `R2` stay. After `resume` the waits are back.
 7. `R3.AC7` WHEN a standalone diagnostic has reported its result, the system SHALL show it in Health as reported and not as waiting for a next step.
    - Acceptance check: an item registered with the scope `diagnostic-only` that closed `reproduction` shows its result and no wait. An ordinary item that closed the same step waits for the next one. A diagnostic whose step is blocked waits as in `R3.AC2`.
-8. `R3.AC8` WHILE no round step is open and no `delivery.merged` has followed the round step that was closed last, the system SHALL show in Health that the round waits on the assistant for what comes after that step.
-   - Acceptance check: with `integration` closed, by a review or by its holder, and `test` not handed out, the step, the assistant and the age since the closing are there, also after five later notes and after a merge. Handing out `test` ends this wait, and closing it starts one that names `test`. After a closed `verify`, `delivery.merged` ends it. A round in which no round step was closed has none, and the waits of the items stay as they are.
+8. `R3.AC8` WHILE every item is settled, no round step is open and no `delivery.merged` has followed the round step that was closed last, the system SHALL show in Health that the round waits on the assistant for what comes after that step.
+   - Acceptance check, when it shows: with `integration` closed at 10:00, by a review or by its holder, every item integrated or dropped and `test` not handed out, the step, the assistant and the age since 10:00 are there, also after five later notes. Handing out `test` ends this wait, and closing it starts one that names `test`. After a closed `verify`, `delivery.merged` ends it. An unanswered question of a dropped item, or one without an item, does not hide it.
+   - Acceptance check, when it does not: with `integration` closed at 10:00 and one item still in `implementation`, there is no such wait at 15:04. When that item is merged at 15:10 the wait is there at 15:11 with 1 min, and not 5 h 11 min, and so it is when the item is dropped at 15:10 instead. There is none while a merged item is back for a correction, while the merge of an item in a second repository is open, or while an item is `queued`. A round in which no round step was closed has none. The waits of the items stay as they are.
 
 ### R4 Say unknown when it is not known
 
@@ -153,7 +157,7 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 
 ## Non-Functional Requirements
 
-- `NFR1` **Short.** In the text, an active item takes at most three lines of 100 characters, one more for each wait, and an open round step takes one. A long name is cut with `…`. A number, an age, a severity, the word unknown and the words of `R2.AC3` and `R2.AC4` never are, and no fact of `R1` or `R2` is left out for room. Bridges: `R1.AC2`, `R1.AC3`, `R2.AC1`, `R2.AC2`, `R3.AC1`.
+- `NFR1` **Short.** In the text, an active item takes at most three lines of 100 characters, one more for each wait. An open round step, the round step that was closed last and each wait of the round take one each. A long name is cut with `…`. A number, an age, a severity, the word unknown and the words of `R2.AC3` and `R2.AC4` never are, and no fact of `R1` or `R2` is left out for room. Bridges: `R1.AC2`, `R1.AC3`, `R1.AC5`, `R2.AC1`, `R2.AC2`, `R3.AC1`.
 - `NFR2` **Read-only and offline.** Health comes from the same reading of the log as the rest of `status`. It writes no file, takes no log lock and calls neither Core nor the network. Bridges: `R1.AC4`, `R5.AC1`.
 - `NFR3` **Plain facts.** Health gives no order, no score and no colour that stands alone for a state. Bridges: `R3.AC1`, `R3.AC6`, `R3.AC8`, `R5.AC1`.
 
@@ -162,7 +166,7 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 - `C1` Format 1 of `status --json` and `/status.json` stays as it is. The page stays local and read-only, with its present security headers.
 - `C2` No new dependency: Go standard library, on Linux and macOS. Health needs no new event type, event field, stored file or command either. That is a choice of this feature, and not a rule against one later.
 - `C3` Attention lines that other features add stay where they are. Health repeats none of them and depends on none.
-- `C4` `references/running.md` explains the section and says that a wait is not a fault, and its sentence that the default output of `status` stays unchanged is corrected. `README.md` names Health among what `status` and the page show, and no longer says that `status --json` prints the same facts: Health is not in it. The twelfth proposal in `references/lessons.md` says what is now shown. `CHANGELOG.md` has an entry under Unreleased.
+- `C4` `references/running.md` explains the section and says that a wait is not a fault, and its sentence that the default output of `status` stays unchanged is corrected. `README.md` names Health among what `status` and the page show, and no longer says that `status --json` prints the same facts: Health is not in it. The twelfth proposal in `references/lessons.md` says what is now shown. `CHANGELOG.md` is not edited here: the release writes the entry, from the line that this feature hands over (`references/integration-and-delivery.md`, section 2).
 - `C5` Existing tests and proofs keep their assertions, expected results and commands.
 
 ## Out Of Scope
@@ -171,7 +175,8 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 - A limit, an alert or a notification for a long wait, and any change to `factory wait`, `factory serve` or their thresholds.
 - Costs, tokens and time per item. `factory rework` and `factory costs` give them.
 - Judging whether a review loop converges, whether findings are related, or whether an item will be ready in time.
-- The findings of a review of the integration, which belong to no item. Health shows its open step and, once that is closed, the wait of `R3.AC8`.
+- The findings of a review of the integration, which belong to no item. Health shows its open step, then the fact of `R1.AC5`, and the wait of `R3.AC8` when that is due.
+- When a `queued` item should get its first step, and when a new integration is worth doing while other items are still worked on. The log has no event that makes either due, so Health gives the number of queued items and the round step closed last, and names nobody.
 - A first round step that nobody has asked for yet, and the parts of a delivery between the last round step and its merge, such as a pull request that waits on the operator. The log has no event that makes the first one due, and no command records the others.
 - The check for commits that no line of the board follows (`factory-status#R6.AC4`), which also skips a `HEAD` that cannot be read. It looks at open items that have left `queued`, and Health shows the open step or the wait of each of them, with its time, whether the `HEAD` can be read or not.
 - Why the orchestrator has not handed out a step. The log does not record it.
