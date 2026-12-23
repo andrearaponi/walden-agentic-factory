@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T09:35:39Z
-last_modified: 2026-12-23T11:12:50Z
+last_modified: 2026-12-23T11:21:03Z
 approved_fingerprint: sha256:c4a6203d96c43d4fdb997cb1af462f1242ed5e75b375e6ef51c04f2e766c40ab
 source_design_approved_at: 2026-12-23T09:17:51Z
 source_design_fingerprint: sha256:de07d3016d6bab51c6f82d7aca48334f9aff066f27bbfbac9eef76c061d03d58
@@ -84,7 +84,7 @@ The approved design holds the words of every line, the rules for the moves and t
       expect_output: "--- PASS: TestHealthR3AC8Moves ("
       covers: ["R3.AC1", "R3.AC2", "R3.AC3", "R3.AC4", "R3.AC5", "R3.AC6", "R3.AC7", "R3.AC8", "NFR1"]
 
-- [ ] 3. Say unknown in the sections that showed nothing
+- [x] 3. Say unknown in the sections that showed nothing
   - Requirements: `R4.AC2`, `R4.AC3`, `R4.AC4`, `C1`, `C3`, `C5`
   - Design: Unknown in the other sections
   - Change `Read` and `movedAfterReview` in `internal/status/status.go`, the resources in `internal/status/format.go`, and the count of agents and the resources in `internal/web/page.go`.

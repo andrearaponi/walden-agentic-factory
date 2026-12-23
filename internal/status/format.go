@@ -90,7 +90,11 @@ func FormatText(w io.Writer, res *Result) error {
 		return err
 	}
 	if len(d.Resources) == 0 {
-		if _, err := fmt.Fprintln(w, "  none in use"); err != nil {
+		none := "  none in use"
+		if d.ResourcesUnknown {
+			none = "  unknown: the lock folder cannot be listed"
+		}
+		if _, err := fmt.Fprintln(w, none); err != nil {
 			return err
 		}
 	} else {

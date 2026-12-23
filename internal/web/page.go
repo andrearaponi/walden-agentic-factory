@@ -426,10 +426,13 @@ func renderPanel(index int, entry Entry, home string) string {
 	d := entry.Data
 	blocking := d.Waiting.Blocking
 	others := d.Waiting.NonBlocking
-	working := 0
+	working, unknown := 0, 0
 	for _, ag := range d.Agents {
-		if ag.Status == "working" {
+		switch ag.Status {
+		case "working":
 			working++
+		case "unknown", "?":
+			unknown++
 		}
 	}
 	openItems := 0
@@ -466,16 +469,19 @@ func renderPanel(index int, entry Entry, home string) string {
 	if len(d.Attention) > 0 {
 		badClass = " bad"
 	}
-	workingStr := "?"
+	workingStr, workingLabel := "?", "agents working"
 	if d.Herdr {
 		workingStr = fmt.Sprintf("%d", working)
+		if unknown > 0 {
+			workingLabel += fmt.Sprintf(", %d unknown", unknown)
+		}
 	}
 	fmt.Fprintf(&b,
 		`<ul class="counts"><li class="count%s"><b>%d</b>waiting on you</li>`+
 			`<li class="count%s"><b>%d</b>need attention</li>`+
 			`<li class="count"><b>%d<small>/%d</small></b>items open</li>`+
-			`<li class="count"><b>%s<small>/%d</small></b>agents working</li></ul>`,
-		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents),
+			`<li class="count"><b>%s<small>/%d</small></b>%s</li></ul>`,
+		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents), workingLabel,
 	)
 
 	if d.PausedSince != nil {
@@ -536,9 +542,12 @@ func renderPanel(index int, entry Entry, home string) string {
 
 	// Exclusive resources
 	b.WriteString(`<section class="block"><h3>Exclusive resources</h3>`)
-	if len(d.Resources) > 0 {
+	switch {
+	case len(d.Resources) > 0:
 		b.WriteString(renderResources(d.Resources))
-	} else {
+	case d.ResourcesUnknown:
+		b.WriteString(`<p class="none">Unknown: the lock folder cannot be listed.</p>`)
+	default:
 		b.WriteString(`<p class="none">None in use.</p>`)
 	}
 	b.WriteString(`</section>`)

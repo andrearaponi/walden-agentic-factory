@@ -27,15 +27,16 @@ const healthTeam = "demo-orch\torchestrator\tpi\ndemo-spec\tspec\tpi\ndemo-impl\
 // healthRound is a factory folder whose log a test writes by hand, on one day.
 type healthRound struct {
 	*factoryBuilder
-	team  *herdrtest.Team
-	found map[string]int // findings so far of a scope and a round
+	team    *herdrtest.Team
+	found   map[string]int // findings so far of a scope and a round
+	damaged bool           // the test means to have a line that is not valid
 }
 
 func newHealthRound(t *testing.T) *healthRound {
 	t.Helper()
 	f := newFactory(t, healthTeam)
 	f.openLog(hm(9, 0), "demo")
-	return &healthRound{f, herdrtest.RegisterTeam(t, f.dir, nil), map[string]int{}}
+	return &healthRound{factoryBuilder: f, team: herdrtest.RegisterTeam(t, f.dir, nil), found: map[string]int{}}
 }
 
 func hm(h, m int) string { return fmt.Sprintf("2026-12-07T%02d:%02d:00.000Z", h, m) }
@@ -136,7 +137,19 @@ func (r *healthRound) readAt(h, m int) *Result {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	r.requireValid(res)
 	return res
+}
+
+// requireValid refuses a log with a line that the board does not take: a test
+// could pass on it and check nothing.
+func (r *healthRound) requireValid(res *Result) {
+	r.t.Helper()
+	for _, l := range res.Data.Attention {
+		if !r.damaged && (strings.Contains(l, "not a valid event") || strings.Contains(l, "invalid line(s)")) {
+			r.t.Fatalf("the log of the test is not valid: %s", l)
+		}
+	}
 }
 
 func textOf(t *testing.T, res *Result) string {
@@ -608,6 +621,7 @@ func TestHealthR4AC1(t *testing.T) {
 	wantLines(t, "a cut last line", r.health(9, 30), complete...)
 
 	// A damaged complete line.
+	r.damaged = true
 	r.appendRawLine(`{"seq":4,"at":"2026-12-07T09:04:00.000Z","actor":"demo-orch","type":"question.asked","data":{`)
 	res := r.readAt(9, 30)
 	after := textOf(t, res)
@@ -972,6 +986,7 @@ func (r *healthRound) waitsFor(audience string, h, m int) []string {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	r.requireValid(res)
 	var out []string
 	for _, l := range sectionOf(textOf(r.t, res), "Health") {
 		if strings.HasPrefix(l, "  waits") {
@@ -1459,4 +1474,183 @@ func TestHealthSection(t *testing.T) {
 		"    round 0 on requirements: no finding open",
 		"  C: review closed 2 h 9 min ago; fixes: 1 after round 0, 2 after code review",
 		"    review on code: no finding open")
+}
+
+func TestHealthR4AC2(t *testing.T) {
+	check := func(t *testing.T, r *healthRound, reason string) {
+		t.Helper()
+		res := r.readAt(9, 30)
+		text := textOf(t, res)
+		wantLines(t, "resources", sectionOf(text, "Exclusive resources")[:1], "  unknown: the lock folder cannot be listed")
+		line := "the lock folder " + r.lockDir() + " cannot be listed (" + reason +
+			"): the state of the exclusive resources is unknown"
+		if !slices.Contains(res.Data.Attention, line) || !strings.Contains(text, "  ! "+line+"\n") {
+			t.Errorf("attention %q in the text\n%s\nwant %q", res.Data.Attention, text, line)
+		}
+		var out bytes.Buffer
+		if err := FormatJSON(&out, res.Data); err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			Resources []Resource `json:"resources"`
+			Attention []string   `json:"attention"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.Resources == nil || len(data.Resources) != 0 || !slices.Contains(data.Attention, line) {
+			t.Errorf("JSON resources %#v, attention %q: want an empty list and the line", data.Resources, data.Attention)
+		}
+	}
+
+	t.Run("a file in its place", func(t *testing.T) {
+		r := newHealthRound(t)
+		if err := os.Remove(r.lockDir()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.lockDir(), []byte("not a folder\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		check(t, r, "not a directory")
+	})
+
+	r := newHealthRound(t)
+	locks := r.lockDir()
+	if err := os.Chmod(locks, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locks, 0o755) })
+	if _, err := os.ReadDir(locks); err == nil {
+		t.Log("not run: a folder without read permission, which this user can still list")
+	} else {
+		check(t, r, "permission denied")
+	}
+
+	missing := newHealthRound(t)
+	if err := os.Remove(missing.lockDir()); err != nil {
+		t.Fatal(err)
+	}
+	res := missing.readAt(9, 30)
+	wantLines(t, "a folder that does not exist", sectionOf(textOf(t, res), "Exclusive resources")[:1], "  none in use")
+	if joined := strings.Join(res.Data.Attention, "\n"); strings.Contains(joined, "cannot be listed") {
+		t.Errorf("attention for a folder that does not exist: %q", joined)
+	}
+}
+
+func TestHealthR4AC4(t *testing.T) {
+	r := newHealthRound(t)
+	// The round's folder is inside another repository, which has a commit.
+	_, outer := r.initGitWorktree(".", "2026-12-07T08:00:00Z")
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitExec(t, source, nil, "init", "-q", "-b", "main")
+	head := commitIn(t, source, "a.txt", "a\n", "2026-12-07T08:00:00Z")
+
+	// linked makes the worktree of an item and records it with a clean code
+	// review of its HEAD, and its merge request.
+	minute := 0
+	linked := func(id string, reviewed, merged bool) string {
+		dir := filepath.Join(r.dir, "wt", "app", id)
+		gitExec(t, source, nil, "worktree", "add", "-q", "-b", id, dir, "main")
+		minute++
+		at := hm(9, minute)
+		r.item(at, id)
+		if reviewed {
+			r.assign(at, id, "review", "demo-reviewer")
+			r.add(at, "review.round", id, map[string]any{"round": 1, "on": "code",
+				"commits": map[string]string{"app": head}, "findings": []any{},
+				"counts": map[string]int{"blocker": 0, "major": 0, "minor": 0, "nit": 0}})
+		}
+		r.request(at, id, "app")
+		if merged {
+			r.merge(at, id, "merge.done")
+		}
+		return dir
+	}
+	ready, integrated := linked("ready", true, false), linked("integrated", true, true)
+	unread := linked("unread", false, false)
+	missing := linked("missing", true, false)
+	through := linked("through", true, false)
+
+	lines := func() []string {
+		var out []string
+		for _, l := range r.readAt(9, 30).Data.Attention {
+			if strings.Contains(l, "the HEAD of") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	var phases []string
+	for _, it := range r.readAt(9, 30).Data.Items {
+		phases = append(phases, it.Item+" "+it.Phase)
+	}
+	wantLines(t, "the items of the log", phases, "ready ready", "integrated integrated", "unread ready",
+		"missing ready", "through ready")
+	wantLines(t, "every worktree can be read", lines())
+
+	// A worktree that is read through a symbolic link is not unreadable, and
+	// neither is one that does not exist.
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(through, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, through); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(missing); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "through a link, and missing", lines())
+
+	links := map[string]string{}
+	for _, dir := range []string{ready, integrated, unread} {
+		content, err := os.ReadFile(filepath.Join(dir, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		links[dir] = string(content)
+	}
+	broken := map[string]func(link string) error{
+		"without its link":          func(string) error { return nil },
+		"with an empty .git folder": func(link string) error { return os.Mkdir(link, 0o755) },
+		"with a link to a missing place": func(link string) error {
+			return os.WriteFile(link, []byte("gitdir: "+filepath.Join(r.dir, "nowhere")+"\n"), 0o644)
+		},
+	}
+	want := []string{
+		"ready: the HEAD of app cannot be read: its last review cannot be compared with that repository",
+		"integrated: the HEAD of app cannot be read: its last review cannot be compared with that repository",
+	}
+	for name, breakIt := range broken {
+		for dir := range links {
+			link := filepath.Join(dir, ".git")
+			if err := os.RemoveAll(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := breakIt(link); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The first two are the case of the design: git answers with the commit
+		// of the repository that holds the round.
+		if name != "with a link to a missing place" {
+			if got := gitExec(t, ready, nil, "rev-parse", "HEAD"); got != outer {
+				t.Fatalf("%s: git gives %s, want the outer commit %s", name, got, outer)
+			}
+		}
+		wantLines(t, name, lines(), want...)
+		for dir, content := range links {
+			link := filepath.Join(dir, ".git")
+			if err := os.RemoveAll(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(link, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantLines(t, name+", the link put back", lines())
+	}
 }

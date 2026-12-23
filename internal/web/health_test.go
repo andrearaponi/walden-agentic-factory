@@ -2,12 +2,17 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"html"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
 
@@ -103,5 +108,74 @@ func TestHealthPage(t *testing.T) {
 
 	if bare := render(sampleData("demo")); strings.Contains(bare, "Health") {
 		t.Errorf("a reading without Health has a section: %s", bare)
+	}
+}
+
+func TestHealthR4AC2Page(t *testing.T) {
+	dir := makeScratchFactory(t, "demo")
+	env, err := os.ReadFile(filepath.Join(dir, "factory.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(env), `LOCK_DIR="`)
+	locks, _, _ := strings.Cut(rest, `"`)
+	page := func() string {
+		t.Helper()
+		opts := status.DefaultOptions()
+		opts.Herdr = herdrtest.NewCore("one")
+		res, err := status.Read(context.Background(), dir, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return renderPanel(0, Entry{Folder: dir, Data: res.Data}, "")
+	}
+	const none = `<p class="none">None in use.</p>`
+	const unknown = `<p class="none">Unknown: the lock folder cannot be listed.</p>`
+	if got := page(); !strings.Contains(got, none) || strings.Contains(got, unknown) {
+		t.Errorf("an empty lock folder: %s", got)
+	}
+
+	if err := os.Remove(locks); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(); !strings.Contains(got, none) || strings.Contains(got, "cannot be listed") {
+		t.Errorf("no lock folder: %s", got)
+	}
+
+	if err := os.WriteFile(locks, []byte("not a folder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := page()
+	line := html.EscapeString("the lock folder " + locks +
+		" cannot be listed (not a directory): the state of the exclusive resources is unknown")
+	if strings.Contains(got, none) || !strings.Contains(got, unknown) || !strings.Contains(got, "<li>"+line+"</li>") {
+		t.Errorf("a file in place of the lock folder: %s", got)
+	}
+}
+
+func TestHealthR4AC3(t *testing.T) {
+	count := func(herdr bool, states ...string) string {
+		data := sampleData("demo")
+		data.Herdr = herdr
+		for i, s := range states {
+			data.Agents = append(data.Agents, status.Agent{Name: fmt.Sprintf("demo-%d", i), Role: "r", Status: s})
+		}
+		page := renderPanel(0, Entry{Folder: "/tmp/demo", Data: data}, "")
+		_, rest, _ := strings.Cut(page, `items open</li><li class="count">`)
+		found, _, _ := strings.Cut(rest, `</li></ul>`)
+		return found
+	}
+	for _, c := range []struct {
+		herdr  bool
+		states []string
+		want   string
+	}{
+		{true, []string{"working", "unknown", "?", "idle"}, "<b>1<small>/4</small></b>agents working, 2 unknown"},
+		{true, []string{"working", "idle", "done", "not running"}, "<b>1<small>/4</small></b>agents working"},
+		{false, []string{"?", "?", "?", "?"}, "<b>?<small>/4</small></b>agents working"},
+	} {
+		if got := count(c.herdr, c.states...); got != c.want {
+			t.Errorf("herdr %v, %v: %q, want %q", c.herdr, c.states, got, c.want)
+		}
 	}
 }
