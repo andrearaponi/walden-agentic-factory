@@ -393,6 +393,7 @@ func TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents(t *test
 	// (if --interval were hardcoded to 60, appended event would never arrive within 3s!).
 	t.Run("interval_forwarded", func(t *testing.T) {
 		factory := makeDaemonFactory(t, "")
+		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
 		env := []string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
@@ -443,6 +444,7 @@ func TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents(t *test
 	// Subtest 2: --sample-interval 0.2 proves --sample-interval forwarding via >= 2 live samples.
 	t.Run("sample_interval_forwarded", func(t *testing.T) {
 		factory := makeDaemonFactory(t, "")
+		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
 		env := []string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
@@ -531,6 +533,7 @@ func TestTelemetryDaemon_R20_AC3_SingleInstanceAndConcurrentStartRace(t *testing
 func TestTelemetryDaemon_R20_AC4_StalePIDOverwritten(t *testing.T) {
 	bin := buildDaemonTestBinary(t)
 	factory := makeDaemonFactory(t, "")
+	telemetrytest.NewChildren(bin, factory, "").Register(t)
 	col := telemetrytest.NewCollector(t)
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
@@ -595,6 +598,7 @@ func TestTelemetryDaemon_R20_AC6_RealProcessStopAndLock(t *testing.T) {
 	t.Run("sigterm_finishes_inflight_no_final_roots", func(t *testing.T) {
 		bin := buildDaemonTestBinary(t)
 		factory := makeDaemonFactory(t, "")
+		telemetrytest.NewChildren(bin, factory, "").Register(t)
 		col := telemetrytest.NewCollector(t)
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
@@ -796,6 +800,7 @@ func TestTelemetryDaemon_R20_AC7_StopWhenNoDaemonRuns(t *testing.T) {
 func TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly(t *testing.T) {
 	bin := buildDaemonTestBinary(t)
 	factory := makeDaemonFactory(t, "")
+	telemetrytest.NewChildren(bin, factory, "").Register(t)
 	col := telemetrytest.NewCollector(t)
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL,
@@ -948,6 +953,8 @@ func TestLifecycle_EndToEnd_Binary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(factory, "factory.env"), []byte(fmt.Sprintf("ROUND=e2e-round\nLOCK_DIR=%s\n", lockDir)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
+	telemetrytest.NewChildren(bin, factory, "").Register(t)
 
 	// 1. Disabled no-op: telemetry sample, daemon, daemon --foreground leave state/telemetry/ absent with empty stdout.
 	for _, args := range [][]string{

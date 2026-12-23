@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -183,6 +184,16 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		return res
 	}
 	defer func() { _ = os.RemoveAll(root) }()
+	children := telemetrytest.NewChildren(filepath.Join(root, "factory", "bin", "factory"), filepath.Join(root, "factory"), "")
+	// Deferred after the removal of the folder, so that it runs before it.
+	defer func() {
+		if err := children.End(); err != nil {
+			res.err = errors.Join(res.err, err)
+		}
+		if res.err != nil || t.Failed() {
+			children.WriteLogs(t)
+		}
+	}()
 
 	// Build factory binary directly into root so everything cleans up with root.
 	repoRoot := otelRepoRoot(t)
@@ -206,6 +217,7 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	locksDir := filepath.Join(root, "locks")
 	standinDir := filepath.Join(root, "standin")
 	runtime := herdrtest.Install(t)
+	children.Connector = filepath.Join(runtime.Bin, "hc")
 	productDir := filepath.Join(root, "product")
 	factoryDir := filepath.Join(root, "factory")
 
@@ -410,12 +422,6 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	}
 
 	var daemonPID int
-	defer func() {
-		if daemonPID > 0 {
-			_ = syscall.Kill(daemonPID, syscall.SIGKILL)
-		}
-	}()
-
 	if mode != "off" {
 		interval := "0.2"
 		if mode == "metadata" {
