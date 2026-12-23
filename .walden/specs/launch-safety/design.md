@@ -400,6 +400,42 @@ The form written here, with the limit, the file of each start and the order agai
 
 Not tried yet: this form on Linux, with a real Core, with the race detector, with the final text of the warnings and in the preview; the late rename of an old team start after a later store, which only the model holds; the existing tests of the other packages on this form; and the same tests with a launch ID. The proofs below cover them, but for the real Core.
 
+### The premise about overlapping commands
+
+This part is a finding about the text above, not a change of it. The rest of the design is not corrected yet.
+
+Two forms of the order between a start and a `close` rested on one sentence: first a record of the close, then a file for each start.
+
+> When a start overlaps a `close` or another start, only its success has to be ordered against them. Whatever else it does can rely on what it found at an earlier step.
+
+**It is false.** A start does four more things after it has looked: it prepares what stands as before, it stores, it takes its choice out when it fails, and its child reads a missing file as "overtaken". Another command can come between the look and each of them.
+
+**The check** is the model of Evidence before the design, with one change: a start carries what it found at its first step. Each action then runs twice, once with what was found and once with what is there when it acts. If the sentence were true, the two would give the same result in every order. "More" counts the states in which more could be sent than `R4.AC8` allows.
+
+| Action | Case | As found | As it is then |
+| --- | --- | --- | --- |
+| Records its success | one start at `full`, two `close`, an opening | more: 0 of 1,289 | the same |
+| Prepares what stands as before | `metadata` killed after its store, then `full`, then the event; with `full` and with none confirmed | more: 1 of 145 and 1 of 200 | 0 and 0 |
+| Takes its choice out | a round at `full`, a start at `metadata`, a `close` | more: 8 of 161 | 0 of 153 |
+| Stores | a start that has let go of the lock succeeds after the other one has read | a success is lost: 10 of 200 | 0 of 196 |
+| Its child looks for the file | telemetry off, the process ID there before the look | one order says "started" and leaves no service | none |
+
+So the sentence holds for the success, and for nothing else that was tried. In the two cases with the event the model also counts a narrowing success as lost, equally on both sides. That column says nothing there.
+
+**Why the evidence above did not show it.** The model and the prototype were not the text, and where they differed they hid this:
+
+- The first model let each action read the file at the moment when it acts, so the sentence was built into it. An overtaken start just ended there, and its list dropped the choice of any start that failed. With that end and that list, the case of the start at `metadata` gives 0. With the list that `R4.AC8` asks for it gives 8.
+- The compiled commands overtook starts at `full` or at the confirmed choice, never one that narrows and then fails. The event came beside one start, never after two.
+- The child of the prototype looked before it took the service lock, and telemetry was on, so its parent also waited for the daemon. The prototype kept the start lock where the text lets it go.
+
+**What follows.** The two renames that exclude each other stay, with no new file, lock or protocol. The sentence is replaced by a rule for every action after a look: it uses what is there when it acts, or it does not act.
+
+- After it has taken the files of the others away, a start reads the choice again. What it stores, the limit and what stands as before all come from that one reading, the tentative choice that it replaces included.
+- A start takes its choice out only while it still has its own file. One that was overtaken takes nothing out.
+- A missing file means "overtaken" only to somebody who cannot have succeeded yet. So nobody may count a child as ready before it has looked, and a process ID that is there is not yet a service that can be used. `serve` in the foreground looks after it holds the service lock.
+- The next pass goes through every action of a start in this way, also those that this check does not hold: the comparison with live workers, the refusals that are left before the store, and the service that `up` starts at its end.
+- The proofs follow the text step by step, keep what each step has read, and take their list from `R4.AC8`. For each action one order puts another command between the look and the action.
+
 ### How the proofs run
 
 - **Rule and parser.** Tests in `internal/round` with expected values written by hand.
