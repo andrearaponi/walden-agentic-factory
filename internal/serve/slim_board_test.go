@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -38,45 +37,24 @@ func (s *coreService) startBoard() {
 	// The harness counts every short wait as the board loop's timer. The real
 	// telemetry loop takes the controlled clock directly, so that its own waits,
 	// down to zero, never stand in for that timer.
-	// The loop is ready once it has written its PID and ended its first round.
-	ready := make(chan struct{})
-	signalReady := sync.OnceFunc(func() { close(ready) })
-	state := filepath.Join(s.folder.Dir, "state", "telemetry")
 	telemetryLoop := func(ctx context.Context, dir string, opts lifecycle.LoopOptions) error {
 		opts.After = s.clock.After
 		opts.SampleOpts.After = s.clock.After
-		opts.OnTick = func() {
-			if telemetry.ReadPID(state) == os.Getpid() {
-				signalReady()
-			}
-		}
 		return lifecycle.RunLoop(ctx, dir, opts)
 	}
-	deps := serve.Deps{Herdr: s.client, RunTelemetry: telemetryLoop}
-	enabled := telemetry.DisabledReason(telemetry.ReadSettings(s.folder.Dir, telemetry.Options{})) == ""
-	if enabled {
-		// serve starts its board loop early when it does not start the telemetry
-		// loop itself. Hold the board's first round until the loop is ready: its
-		// first sample then precedes the team's state, which only a later sample
-		// can observe.
-		deps.OnLoop = sync.OnceFunc(func() {
-			select {
-			case <-ready:
-			case <-time.After(5 * time.Second): // clock-bound
-			}
-		})
-	}
-	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, deps, true)
-	if enabled {
-		s.h.waitUntil(func() bool {
-			select {
-			case <-ready:
-				return true
-			default:
-				return false
-			}
-		}, "telemetry loop")
-	}
+	// With a loop of the test's own, serve starts its board loop at once. Hold
+	// its first round until the telemetry loop has written its PID and asked for
+	// its first wait: only a later sample can then read the team's state. The
+	// hold has no limit of its own, so the board never goes on by itself.
+	waits, start := s.clock.Count(time.Second), make(chan struct{}) // clock-bound
+	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, serve.Deps{Herdr: s.client, RunTelemetry: telemetryLoop, OnLoop: func() { <-start }}, true)
+	func() {
+		defer close(start) // also when the wait fails the test
+		if telemetry.DisabledReason(telemetry.ReadSettings(s.folder.Dir, telemetry.Options{})) == "" {
+			state := filepath.Join(s.folder.Dir, "state", "telemetry")
+			s.h.waitUntil(func() bool { return telemetry.ReadPID(state) == os.Getpid() && s.clock.Count(time.Second) > waits }, "telemetry loop") // clock-bound
+		}
+	}()
 	if len(s.reg.Members) > 0 {
 		s.h.heartbeat = s.reg.RoundID
 		s.h.waitLoops(2)
