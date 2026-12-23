@@ -195,9 +195,13 @@ func (b *batch) checkNames() error {
 			conflicts = append(conflicts, fmt.Sprintf("%s has unresolved launch %s; inspect with factory agents list", name, m.LaunchID))
 		// An ended record that keep holds is still in Core, so the name is not free.
 		case m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable || m.Presence == herdr.Finished && b.view.Condition(name).Keep:
-			conflicts = append(conflicts, fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address))
-		case m.TakenBy != "":
-			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, m.TakenBy))
+			refusal := fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address)
+			if explained := b.explanation(name); explained != "" {
+				refusal += ": " + explained
+			}
+			conflicts = append(conflicts, refusal)
+		case b.view.Conflict(name) != "":
+			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, b.view.Conflict(name)))
 		case m.Presence == herdr.Live:
 			conflicts = append(conflicts, fmt.Sprintf("%s is already running in %s; use factory agents add NAME for missing workers", name, m.Address))
 		}

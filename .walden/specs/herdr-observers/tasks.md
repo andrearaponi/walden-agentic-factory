@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:34:04Z
+last_modified: 2026-12-23T02:42:11Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -90,7 +90,7 @@ A step without `covers` is a regression check that already passes. In each task 
     - command: ["bash", "-o", "pipefail", "-c", "go test -v -count=1 -run '^TestCoreHelpAndRuntimeBoundary$' ./internal/cli | awk '{print} /^--- PASS: TestCoreHelpAndRuntimeBoundary /{if(!seen[$3]++)n++} END{exit n!=1}'"]
       expect_output: "--- PASS: TestCoreHelpAndRuntimeBoundary ("
 
-- [ ] 5. Explain a refused worker in the team commands and take a released one back
+- [x] 5. Explain a refused worker in the team commands and take a released one back
   - Requirements: `R1.AC1`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R1.AC15`, `R1.AC19`, `C1`, `C2`
   - Design: Architecture (Refusals, Team commands), Verification Plan (`V2`)
   - Notes: `agents list` shows the own address, a short state, and the cause with the next step below the table. The rows of the others do not change. `NAME TAKEN` stays for a real conflict only. For a kept, replaced, lost and unverified worker, each with keep on and off where the state allows it, run `agents read`, `agents send`, `agents remove` with and without `--force`, `agents add`, `agents up` and a board command of the worker itself. Each exits 1 with the cause and the next step of its row, and Core receives no input, stop, removal or keep request. The replaced worker is once a shell and once a resumed agent with the same program, arguments, name, address and labels. The three unverified live records are one without a PID, one with changed labels and one with `spawn_pending`, and the finished one has changed labels. A worker that is kept while its start still waits for readiness: set keep through the `After` hook of the start request. The start exits 1 with the cause, and the way on after the release is `agents remove` and then `agents add`. After a release a ready launch reads, gets a prompt and runs its own commands with the same address and launch, and an event recorded meanwhile is in its inbox. An incomplete launch stays incomplete. When a lost or an unverified record matches the registration again, it is accepted again.

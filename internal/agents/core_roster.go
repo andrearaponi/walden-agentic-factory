@@ -72,10 +72,19 @@ func (b *batch) roster(failure error) {
 		members = b.reg.Members
 	}
 	listed := make(map[string]bool, len(b.team.Rows))
+	// The cause and the next step of a worker that the round does not use
+	// follow the table, so that its columns stay as they are.
+	var explained []string
+	explain := func(name string) {
+		if text := b.explanation(name); text != "" {
+			explained = append(explained, text)
+		}
+	}
 	for _, row := range b.team.Rows {
 		listed[row.Name] = true
 		addr, state := b.describe(row, members[row.Name])
 		fmt.Fprintf(out, format, row.Name, row.Role, row.Kind, addr, state)
+		explain(row.Name)
 	}
 	// An interrupted add --like can leave a program but no team row.
 	var extra []string
@@ -89,6 +98,10 @@ func (b *batch) roster(failure error) {
 		l := members[name]
 		addr, state := b.describe(Row{Name: name, Off: true}, l)
 		fmt.Fprintf(out, format, name, l.Role, l.Kind, addr, state+" (no team row)")
+		explain(name)
+	}
+	for _, text := range explained {
+		fmt.Fprintln(out, text)
 	}
 	if failure != nil {
 		fmt.Fprintf(b.opts.stderr(), "agents: Core unavailable: %v\n", failure)
@@ -117,10 +130,10 @@ func (b *batch) describe(row Row, l round.Launch) (string, string) {
 	switch {
 	case m.Presence == herdr.Unavailable:
 		return addr, "?"
-	case m.TakenBy != "":
-		return "-", "NAME TAKEN by another terminal: " + m.TakenBy
+	case b.view.Conflict(row.Name) != "":
+		return "-", "NAME TAKEN by another terminal: " + b.view.Conflict(row.Name)
 	case m.Presence == herdr.Mismatch:
-		return "-", "unverified registration for " + addr
+		return addr, shortState(b.view.Condition(row.Name).State)
 	case m.Presence == herdr.Live:
 		if l.Phase != round.Ready || row.Off || l.Role != row.Role || l.Kind != row.Kind {
 			return addr, "incomplete launch: " + m.Status + " (inspect or remove)"
@@ -131,6 +144,33 @@ func (b *batch) describe(row Row, l round.Launch) (string, string) {
 	default:
 		return addr, "not running"
 	}
+}
+
+func shortState(s herdr.State) string {
+	switch s {
+	case herdr.Kept:
+		return "kept"
+	case herdr.Lost:
+		return "lost"
+	case herdr.Replaced:
+		return "replaced"
+	}
+	return "unverified"
+}
+
+// explanation is the cause and the next step of one registered worker, and
+// empty for a worker that needs none.
+func (b *batch) explanation(name string) string {
+	c := b.view.Condition(name)
+	cause := herdr.Cause(name, b.view.Member(name).Address, c)
+	if cause == "" {
+		return ""
+	}
+	return cause + ". " + herdr.NextStep(name, c, b.ready(name))
+}
+
+func (b *batch) ready(name string) bool {
+	return b.reg != nil && b.reg.Members[name].Phase == round.Ready
 }
 
 // RegisteredName resolves a command argument, not a board recipient. An
@@ -161,7 +201,7 @@ func Remove(ctx context.Context, o Options, name string, force bool) error {
 	}
 	m := b.view.Member(name)
 	if m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable {
-		return fmt.Errorf("%s: %w", name, herdr.ErrUnverified)
+		return fmt.Errorf("%s: %w", name, b.view.Refusal(name, b.ready(name)))
 	}
 	if m.Presence == herdr.Pending {
 		candidate, err := b.candidate(name)
