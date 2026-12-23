@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-23T13:56:32Z
-last_modified: 2026-12-23T13:56:32Z
-approved_fingerprint: sha256:77e41710c576e61ec27019bc4ed77d84bbf715b6d1bdd2263c4b90eafc1512ee
+status: in-review
+approved_at: 
+last_modified: 2026-12-23T16:33:45Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -89,7 +89,7 @@ Two more launches had nobody's consent. A registered implementer ran `agents add
 | Qualify | `factory-herdr-core#R1.AC4` | `R2` adds the telemetry choice to the preview, with any conflict with the active one. `R1` and `R3` refuse a preview whose live start they would refuse for its round or its settings. |
 | Qualify | `factory-herdr-core#R2.AC9` | `R4` reuses a running service only under the same choice. |
 | Qualify | `factory-serve#R1.AC1`, `factory-serve#R1.AC3`, `factory-serve#R1.AC8`, `factory-serve#R1.AC9` | `R1`, `R3` and `R4` add refusals to a service start. A matching start keeps its behavior and output. |
-| Qualify | `otel-core-and-exporter#R1.AC6`, `otel-core-and-exporter#R1.AC7`, `otel-docs-and-integration-tests#R3.AC5` | The order for reading settings stays: the environment wins over `factory.env`, also when it is empty. It gives the choice of a command of the assistant, and no longer the permission to send. `R3` and `R4` let a team, a service, a `close` or a send command send only under a supported choice. So an endpoint in the shell or in `factory.env` alone sends nothing, and an endpoint in the environment that differs from the recorded one is refused, where the check of `R1.AC6` sends to it. `R2` gives a worker's command the active choice instead, which its environment can still narrow. |
+| Qualify | `otel-core-and-exporter#R1.AC6`, `otel-core-and-exporter#R1.AC7`, `otel-docs-and-integration-tests#R3.AC5` | The order for reading settings stays: the environment wins over `factory.env`, also when it is empty. It gives the choice of a command of the assistant, and no longer the permission to send. `R3` and `R4` let a team, a service, a `close` or a send command send only under a supported choice. So an endpoint in the shell or in `factory.env` alone sends nothing, and an endpoint in the environment that differs from the recorded one is refused, where the check of `otel-core-and-exporter#R1.AC6` sends to it. `R2` gives a worker's command the active choice instead, which its environment can still narrow. |
 | Qualify | `otel-core-and-exporter#R7.AC13`, `otel-core-and-exporter#R7.AC14`, `agent-session-tracing#R11.AC1` | `telemetry export --final`, and the export that completes a failed one, run while telemetry is enabled and its choice is allowed to send (`R3.AC10`). What they send does not change. |
 | Qualify | `factory-metrics-and-lifecycle#R20.AC2`, `factory-metrics-and-lifecycle#R20.AC3`, `factory-metrics-and-lifecycle#R20.AC4` | `telemetry daemon` starts, or reports the daemon that runs, only when its choice is allowed to send (`R3.AC10`). A running daemon stops sending while it is not (`R3.AC11`). |
 | Preserve | `otel-core-and-exporter#R1.AC1`, `otel-core-and-exporter#R1.AC2`, `otel-core-and-exporter#R1.AC5`, `otel-core-and-exporter#R7.AC1`, `otel-core-and-exporter#R7.AC2`, `otel-core-and-exporter#R7.AC3`, `agent-session-tracing#R11.AC2`, `factory-metrics-and-lifecycle#R1.AC1`, `factory-metrics-and-lifecycle#R1.AC4`, `factory-metrics-and-lifecycle#R20.AC1` | With telemetry off, `telemetry export` and `telemetry daemon` still exit 0, send nothing and touch no file, also in a round with a yes. A cycle that runs keeps its exit status and its messages. |
