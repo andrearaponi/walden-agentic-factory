@@ -14,6 +14,7 @@ A feature map rots the moment the app changes. This skill is the upkeep loop for
 - **No pull request.** `changed` ends with local commits in the worktree. The pull request is the assistant's, after the operator's OK.
 - **The lock.** An instance that takes something that exists once on the machine lives inside the lock of its resource, from launch to cleanup: PLAN.md, "Exclusive resources".
 - **Never the operator's running environment.** Drive only an instance that you started.
+- **A harness gap can be a new harness.** Step 5 fixes a gap. When the fix is a new harness, as `{{FACTORY}}/skills/verification-design/SKILL.md`, "What a harness is", defines it, and no proposal that a reviewer read names it, the implementer ends the step as blocked before it builds that part, as its role says.
 
 ## Outcomes
 
