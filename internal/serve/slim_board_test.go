@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,16 +38,44 @@ func (s *coreService) startBoard() {
 	// The harness counts every short wait as the board loop's timer. The real
 	// telemetry loop takes the controlled clock directly, so that its own waits,
 	// down to zero, never stand in for that timer.
+	// The loop is ready once it has written its PID and ended its first round.
+	ready := make(chan struct{})
+	signalReady := sync.OnceFunc(func() { close(ready) })
+	state := filepath.Join(s.folder.Dir, "state", "telemetry")
 	telemetryLoop := func(ctx context.Context, dir string, opts lifecycle.LoopOptions) error {
 		opts.After = s.clock.After
 		opts.SampleOpts.After = s.clock.After
+		opts.OnTick = func() {
+			if telemetry.ReadPID(state) == os.Getpid() {
+				signalReady()
+			}
+		}
 		return lifecycle.RunLoop(ctx, dir, opts)
 	}
-	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, serve.Deps{Herdr: s.client, RunTelemetry: telemetryLoop}, true)
-	// serve waits for the daemon PID only when it starts the loop itself.
-	if telemetry.DisabledReason(telemetry.ReadSettings(s.folder.Dir, telemetry.Options{})) == "" {
-		state := filepath.Join(s.folder.Dir, "state", "telemetry")
-		s.h.waitUntil(func() bool { return telemetry.ReadPID(state) == os.Getpid() }, "telemetry loop")
+	deps := serve.Deps{Herdr: s.client, RunTelemetry: telemetryLoop}
+	enabled := telemetry.DisabledReason(telemetry.ReadSettings(s.folder.Dir, telemetry.Options{})) == ""
+	if enabled {
+		// serve starts its board loop early when it does not start the telemetry
+		// loop itself. Hold the board's first round until the loop is ready: its
+		// first sample then precedes the team's state, which only a later sample
+		// can observe.
+		deps.OnLoop = sync.OnceFunc(func() {
+			select {
+			case <-ready:
+			case <-time.After(5 * time.Second): // clock-bound
+			}
+		})
+	}
+	s.h = startHarness(s.t, s.folder.Dir, s.clock, cfg, deps, true)
+	if enabled {
+		s.h.waitUntil(func() bool {
+			select {
+			case <-ready:
+				return true
+			default:
+				return false
+			}
+		}, "telemetry loop")
 	}
 	if len(s.reg.Members) > 0 {
 		s.h.heartbeat = s.reg.RoundID
