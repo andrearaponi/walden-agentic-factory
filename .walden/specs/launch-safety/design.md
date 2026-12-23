@@ -1,8 +1,8 @@
 ---
 walden_schema_version: v1alpha1
-status: draft
+status: in-review
 approved_at: 
-last_modified: 2026-12-23T20:03:36Z
+last_modified: 2026-12-23T20:23:07Z
 approved_fingerprint: 
 source_requirements_approved_at: 
 source_requirements_fingerprint: 
@@ -339,7 +339,7 @@ A live start does not print these lines: `R2.AC4` asks for them in the preview o
 | Feature | Shared files | Order |
 | --- | --- | --- |
 | `intent-and-reuse`, with `skill-discovery` and `engineering-principles` below it | `internal/agents/core_plan.go`, `internal/cli/agents.go`, `internal/setup` tests, `assets/factory/PLAN.md`, `references/interview.md`, `references/running.md`, `SKILL.md`, `README.md`, `tests/formats.test.sh`, `tests/lint.sh` | Integrated. This feature takes the integrated tree before its tasks. The Telemetry line under `## Goal` and the code of `init` are the same there |
-| `herdr-observers` | `internal/agents/core_plan.go`, `internal/agents/core_start.go`, `internal/serve`, `internal/cli/agents.go`, `references/running.md`, `SKILL.md` | It is merged first, as its own design says. The gate reads only `Presence`, which that design keeps. A worker that a person keeps counts as live while its program runs. When the program has ended, its presence there is `Finished`, so it counts as absent |
+| `herdr-observers` | `internal/agents/core_plan.go`, `internal/agents/core_start.go`, `internal/serve`, `internal/cli/agents.go`, `internal/cli/observers_privacy_test.go`, `references/running.md`, `SKILL.md` | It is merged first, as its own design says. The test is its own, and this feature edits the set-up afterwards (Existing proofs). The gate reads only `Presence`, which that design keeps. A worker that a person keeps counts as live while its program runs. When the program has ended, its presence there is `Finished`, so it counts as absent |
 | `verification-design` | `SKILL.md`, `README.md`, `tests/lint.sh` | Integrated. Text only, in other sections |
 | `review-convergence` | `references/running.md`, `assets/factory/PLAN.md`, `SKILL.md`, `README.md`, `tests/formats.test.sh`, `tests/lint.sh`, and other files of `internal/round` and `internal/status` | Integrated before this feature, against the order that both designs had planned. Other sections and other files, so nothing in this design depends on it. This feature takes that tree and resolves the text there |
 | `factory-health` | `references/running.md`; `internal/status/pending.go`, from which the test for a closed round moves | Either order, as its design says: other sections. The move of that test is a commit of its own, so it can be taken alone |
@@ -606,7 +606,19 @@ Neither needs another kind of edit. If one did, the operator would have to allow
 
 `TestOtelDocs_R7_AC5` and `TestOtelDocs_R7_AC6` get what `C4` allows for them. `executeOtelRound` keeps its round with telemetry off and every observation of it. After those it makes a second round with the same binary in the private folder of the test, with its own yes and line for the same loopback collector. The two contrast calls run there, and the look at `events.jsonl` goes there. No start touches that round. The set-up is checked when it is edited: alone it leaves no `events.jsonl` and no request; without the notification `R7_AC6` fails; without the export, or without the yes, `R7_AC5` fails.
 
- The two tests that would pass for the wrong reason, `TestSessions_R11_AC6` and `TestTelemetryDaemon_R20_AC9`, are also run to see their original cause. The thirteen features of `C4` are verified again. Their packages run with and without a launch ID in the environment. If another test fails, the implementer stops and reports it before editing it.
+`TestObserversPrivacy` comes with `herdr-observers`, so its set-up is edited on the tree that has both features. The plan that the test writes gets `## Goal`, and the Telemetry line that it has today becomes the yes there, for the same collector and the same capture mode. No second line is added, because two lines are no yes. When it is edited, the same export runs once without a valid yes: it is refused, and nothing arrives at the collector.
+
+**The teardown of the eleven set-ups.** The ten in Go share one small function, beside the helper for the yes, and every new test that starts a service or a daemon uses it too. A test registers it before the start and after the removal of its folder. So it runs before the folder goes, and after the clean-up that the test has today. When the child has ended already it does nothing, and no assertion comes after it.
+
+- *Which process.* The process ID comes from the line of the start, or from `state/serve.pid` or `state/telemetry/daemon.pid` of this round. That is only a candidate. The function asks `ps` for the command line of that one process, and goes on only when it names the program and the folder of this round, as resolved paths. It asks again before each signal. The folder is private to the test, so no other process matches.
+- *A child that has not published yet.* The function first waits for the start command to end, for longer than that command waits for its own child. If the command is still running then, or if a test kills it on purpose, the process IDs of its children are read first, by their parent, and checked in the same way. Then the command and those children are ended. `agents up` can also end while a child lives, because it gives up on its `serve --detach` after 30 seconds. So when it says that the service did not start, the function waits for a process ID with a limit, and only then takes it that there is no child.
+- *The end.* An interrupt, a wait with a limit, a kill, and one more wait with a limit. The child has ended when its process is no longer there, or when that number no longer has this command line. A free lock, a missing file or a removed folder does not show it. A child that is still there fails the test.
+- *What a failed run shows.* When the test has failed, the function writes the log of the service and that of the daemon into the output of the test, before the folder goes.
+- *The shell check.* Its checks 1.4 and 2.1 register the same before their `agents up`, for every way out of the script. It shows the two logs after a failure, and then calls the `cleanup` of the verify helper for that scratch folder. That command compares the command line of the process already.
+
+One new test shows these cases with a harmless program in place of a service, before any of the eleven runs. On the two ways out that `C4` names as beyond a teardown, whoever started the run uses the same check, on the files in its private folder.
+
+ The two tests that would pass for the wrong reason, `TestSessions_R11_AC6` and `TestTelemetryDaemon_R20_AC9`, are also run to see their original cause. The fourteen features of `C4` are verified again. Their packages run with and without a launch ID in the environment. If another test fails, the implementer stops and reports it before editing it.
 
 ### Testability Matrix
 
