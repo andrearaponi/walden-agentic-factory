@@ -11,6 +11,7 @@ Every serious project needs a scripted way to drive the real app and prove behav
 
 Creating a verify skill is a maintenance item. Its board, its worktree, and your role's rules for checks and commits apply. So do these:
 
+- **Read before it is built.** It is a new system of verification, one of PLAN.md, "Risks". Close `preparation` with what is asked, the tools that exist and your comparison, as your role says. Steps 2 to 5 start with `implementation`.
 - **Where it goes.** `.agents/skills/verify-<app>/` in the item's worktree, unless PLAN.md, "Repositories", names another place for this repository. Commit it locally. The pull request is the assistant's, after the operator's OK.
 - **It belongs to the repository.** People and agents outside this factory will read it. Write no path of the factory in it, and no lock.
 - **What exists once on the machine.** When two instances cannot run side by side, the generated skill says what one instance takes for itself: ports, image tags, a data folder. Record the same on the item's board (`{{FACTORY}}/bin/factory note <item> --section implementation --text "<…>"`), and also what a run overwrites that someone else uses, such as an image tag. The assistant adds the resource to PLAN.md, "Exclusive resources", when it is not listed, and writes the hooks that put such state back. A port alone needs no hook.

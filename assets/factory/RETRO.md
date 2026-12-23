@@ -18,7 +18,7 @@ Copy the goal from `PLAN.md` at the start. Fill the result at the end, from `bin
 
 ## To judge in this round
 
-Copy here, at the start, what this round has to judge: the actions of the last retrospective, the rules that the skill adopted and that no round has judged yet (`references/lessons.md` of the skill, section 12), and each skill that the operator added for a framework. Each has the number that judges it. For an added skill, that number is how many times its agents loaded it. At the end, fill the result, and say whether it is kept, changed or dropped. For a rule of the skill that verdict is a proposal: it goes under "To propose to the skill" too.
+Copy here, at the start, what this round has to judge: the actions of the last retrospective, the rules that the skill adopted and that no round has judged yet (`references/lessons.md` of the skill, section 12), and each skill of the plan's Choices. Each has the number that judges it. For a skill, that number is how many times its agents loaded it, or read its file when the plan gives it by path. At the end, fill the result, and say whether it is kept, changed or dropped. For a rule of the skill that verdict is a proposal: it goes under "To propose to the skill" too.
 
 | Rule, action or skill | Judged by | Result | Kept, changed or dropped |
 | --- | --- | --- | --- |
