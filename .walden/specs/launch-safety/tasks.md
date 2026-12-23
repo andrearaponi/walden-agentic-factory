@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-23T22:16:28Z
+last_modified: 2026-12-23T23:53:00Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -103,7 +103,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 5m
       covers: ["R3.AC12", "NFR1"]
 
-- [ ] 2. Ask the rule before every export and in every worker's command
+- [x] 2. Ask the rule before every export and in every worker's command
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC6`, `R2.AC7`, `R2.AC8`, `R2.AC9`, `R3.AC10`, `R3.AC11`, `NFR1`, `NFR3`, `C3`, `C4`, `C5`
   - Design: Who reads which settings, How the proofs run (A worker's environment, Passes of a loop, The twin check), Existing proofs
   - `Folder.TelemetrySettings` becomes the one place that gives settings, `telemetry.SendSettings` answers for a command, a pass of a daemon and a worker's command, and `lifecycle.RunLoop` gets its optional field. `telemetry export` and `telemetry daemon` use them. The service keeps its behavior until task 6.
