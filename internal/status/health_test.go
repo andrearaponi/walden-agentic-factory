@@ -283,6 +283,11 @@ func TestHealthR1AC2(t *testing.T) {
 	r.addRef(hm(11, 20), "approval", "A", map[string]any{"feature": "f", "phase": "design",
 		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"}, ref)
 	item("an approval", 11, 30, "  A: design approved 10 min ago; "+noFixes)
+	r.assign(hm(11, 22), "A", "round0", "demo-reviewer")
+	second := r.review(hm(11, 23), "A", 0, "tasks", nil)
+	r.addRef(hm(11, 24), "approval", "A", map[string]any{"feature": "f", "phase": "tasks",
+		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"}, second)
+	item("a second approval", 11, 29, "  A: tasks approved 5 min ago; "+noFixes)
 
 	r.codeReview(hm(11, 30), "A", 1)
 	r.merge(hm(11, 31), "A", "merge.requested")
@@ -328,6 +333,17 @@ func TestHealthR1AC3(t *testing.T) {
 		"  round step closed last: verify, 1 min ago",
 		"  A: no result yet; "+noFixes,
 		"    design 1 h 1 min, demo-spec, open; code not reviewed")
+
+	merged := newHealthRound(t)
+	merged.item(hm(9, 1), "A")
+	merged.codeReview(hm(9, 2), "A", 1)
+	merged.assign(hm(9, 3), "A", "delta", "demo-reviewer")
+	merged.request(hm(9, 4), "A", "app")
+	merged.merge(hm(9, 5), "A", "merge.done")
+	wantLines(t, "merged while a step is open", block(merged.health(9, 32), "  A:"),
+		"  A: merged in app 27 min ago; "+noFixes,
+		"    delta 29 min, demo-reviewer, open",
+		"    review on code: no finding open")
 
 	for _, order := range [][]string{{"test", "verify"}, {"verify", "test"}} {
 		r := newHealthRound(t)
@@ -426,6 +442,10 @@ func TestHealthR1AC5(t *testing.T) {
 	wantLines(t, "with test open", lastClosed(15, 4), closed)
 	r.done(hm(15, 3), "", "test")
 	wantLines(t, "with test closed", lastClosed(15, 4), "  round step closed last: test, 1 min ago")
+	r.assign(hm(16, 0), "", "integration", "demo-impl")
+	r.done(hm(16, 5), "", "integration")
+	wantLines(t, "integration closed again", lastClosed(16, 10),
+		"  round step closed last: integration, 5 min ago, without a review")
 }
 
 func TestHealthR2AC1(t *testing.T) {
@@ -512,6 +532,24 @@ func TestHealthR2AC4(t *testing.T) {
 		}
 		wantLines(t, fmt.Sprintf("the next review, which closes %v", closes), []string{findings()}, want)
 	}
+
+	last := func(r *healthRound) []string { b := block(r.health(9, 30), "  A:"); return b[len(b)-1:] }
+	other := newHealthRound(t)
+	other.item(hm(9, 1), "A")
+	other.codeReview(hm(9, 2), "A", 1, "minor")
+	other.assign(hm(9, 3), "A", "implementation", "demo-impl")
+	other.done(hm(9, 4), "A", "implementation")
+	wantLines(t, "a closed step that is not fixes", last(other), "    review on code: 1 minor open")
+	other.assign(hm(9, 5), "A", "fixes", "demo-impl")
+	other.done(hm(9, 6), "A", "fixes")
+	wantLines(t, "then fixes closed", last(other), "    review on code: 1 minor open, before last fixes")
+
+	clean := newHealthRound(t)
+	clean.item(hm(9, 1), "A")
+	clean.codeReview(hm(9, 2), "A", 1)
+	clean.assign(hm(9, 3), "A", "fixes", "demo-impl")
+	clean.done(hm(9, 4), "A", "fixes")
+	wantLines(t, "fixes with no finding open", last(clean), "    review on code: no finding open")
 }
 
 // integrationLines are the lines of Health on the integration.
@@ -1040,6 +1078,9 @@ func TestHealthR3AC1(t *testing.T) {
 		"  waits on orchestrator: A, next step, 27 min")
 
 	next := func(age string) string { return "  waits on orchestrator: A, next step, " + age }
+	wantLines(t, "a clock behind the log", r.waits(10, 0), next("0 min"))
+	wantLines(t, "a result with a clock behind the log", block(r.health(10, 0), "  A:")[:1],
+		"  A: implementation closed 0 min ago; "+noFixes)
 	r.add(hm(10, 40), "approval", "A", map[string]any{"feature": "f", "phase": "requirements",
 		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"})
 	wantLines(t, "an approval", r.waits(10, 42), next("2 min"))
@@ -1050,6 +1091,7 @@ func TestHealthR3AC1(t *testing.T) {
 	wantLines(t, "its answer", r.waits(11, 3), next("3 min"))
 
 	r.ask(hm(11, 10), "A", 2, "operator", false)
+	wantLines(t, "an open question that does not block", r.waits(11, 15), next("15 min"))
 	r.answer(hm(11, 20), 2)
 	wantLines(t, "the answer to one that did not block", r.waits(11, 23), next("23 min"))
 
@@ -1099,6 +1141,22 @@ func TestHealthR3AC2(t *testing.T) {
 	if !slices.Contains(got, "  waits on orchestrator: A, design blocked, 1 min") {
 		t.Errorf("after the answer: %q, want the blocked design since 1 min and not 45", got)
 	}
+
+	has := func(when string, h, m int, want string) {
+		t.Helper()
+		if got := r.waits(h, m); !slices.Contains(got, want) {
+			t.Errorf("%s: %q is not in %q", when, want, got)
+		}
+	}
+	r.item(hm(16, 20), "D")
+	r.assign(hm(16, 20), "D", "design", "demo-spec")
+	r.blocked(hm(16, 25), "D", "design")
+	has("a later block of another item", 16, 30, "  waits on orchestrator: A, design blocked, 14 min")
+	r.ask(hm(16, 40), "A", 4, "operator", true)
+	r.answer(hm(16, 50), 4)
+	has("a second answer", 17, 0, "  waits on orchestrator: A, design blocked, 10 min")
+	r.add(hm(17, 10), "step.paused", "A", map[string]any{"step": "design"})
+	has("a pause after the block", 17, 20, "  waits on orchestrator: A, design paused, 10 min")
 }
 
 func TestHealthR3AC3(t *testing.T) {
@@ -1242,6 +1300,15 @@ func TestHealthR3AC7(t *testing.T) {
 			wantLines(t, "a reported diagnostic", second, "    diagnostic reported; code not reviewed")
 		}
 	}
+
+	r := newHealthRound(t)
+	r.add(hm(9, 1), "item.added", "A", map[string]any{"title": "Item A", "kind": "reproduce-first",
+		"source": "plan", "scope": "diagnostic-only",
+		"worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/A", "branch": "b", "base": "main"}}})
+	r.assign(hm(10, 0), "A", "preparation", "demo-impl")
+	r.done(hm(10, 5), "A", "preparation")
+	wantLines(t, "a diagnostic that was only prepared", r.waits(10, 35),
+		"  waits on orchestrator: A, next step, 30 min")
 }
 
 func TestHealthR3AC8(t *testing.T) {
@@ -1392,6 +1459,15 @@ func TestHealthR3AC8(t *testing.T) {
 }
 
 func TestHealthNFR1Waits(t *testing.T) {
+	for _, c := range []struct{ item, repo, want string }{
+		{longName, "api", "  waits on assistant: " + longName[:50] + "…, merge in api, 23 h 59 min"},
+		{"a", "ap\np", "  waits on assistant: a, merge in ap p, 23 h 59 min"},
+	} {
+		entries := HealthLines(HealthFacts{Waits: []HealthWait{{Kind: round.MoveMerge, Owner: "assistant",
+			Item: c.item, Repo: c.repo, Age: HealthAge{Minutes: 1439}}}})
+		wantLines(t, "a merge of "+strconv.Quote(c.repo), cuts(entries[1:]...), c.want)
+	}
+
 	ages := map[string]HealthAge{
 		"23 h 59 min":   {Minutes: 1439},
 		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)}, // clock-bound
@@ -1704,6 +1780,31 @@ func TestHealthR4AC4(t *testing.T) {
 		}
 		wantLines(t, name+", the link put back", lines())
 	}
+
+	// A worktree behind a folder that may not be searched is there, and nobody
+	// can look at it. With a file in the place of that folder there is none.
+	app := filepath.Join(r.dir, "wt", "app")
+	if err := os.Chmod(app, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(app, 0o755) })
+	if _, err := os.Stat(ready); err == nil {
+		t.Log("not run: a folder without search permission, which this user can still search")
+	} else {
+		wantLines(t, "behind a folder that may not be searched", lines(), append(want,
+			"missing: the HEAD of app cannot be read: its last review cannot be compared with that repository",
+			"through: the HEAD of app cannot be read: its last review cannot be compared with that repository")...)
+	}
+	if err := os.Chmod(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(app, app+"-aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(app, []byte("not a folder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "a file in the place of the folder", lines())
 }
 
 // folderState is the name, size, time and bytes of everything in a folder.

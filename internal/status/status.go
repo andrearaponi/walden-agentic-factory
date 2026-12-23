@@ -570,10 +570,15 @@ func movedAfterReview(factoryDir string, it *board.Item) []string {
 	for _, wt := range wts {
 		wtPath := resolveWorktreePath(factoryDir, wt.Path)
 		info, err := os.Stat(wtPath)
-		if err != nil || !info.IsDir() {
+		// A worktree that is not there says nothing. One that cannot be
+		// looked at does.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.IsDir() {
 			continue
 		}
-		head, err := headOf(wtPath, info)
+		var head string
+		if err == nil {
+			head, err = headOf(wtPath, info)
+		}
 		if err != nil {
 			out = append(out, fmt.Sprintf(
 				"%s: the HEAD of %s cannot be read: its last review cannot be compared with that repository",
