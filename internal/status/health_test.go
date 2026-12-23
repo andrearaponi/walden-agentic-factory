@@ -18,6 +18,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 const healthTeam = "demo-orch\torchestrator\tpi\ndemo-spec\tspec\tpi\ndemo-impl\timplementer\tpi\n" +
@@ -646,7 +647,10 @@ func designRows() HealthFacts {
 			Open: board.Counts{Blocker: 1234567890, Minor: 9876543210, Nit: 456789}, BeforeFixes: true}}}
 }
 
-func linesOf(f HealthFacts) []string { return cuts(HealthLines(f)...) }
+// linesOf is the lines of facts, without those on waits.
+func linesOf(f HealthFacts) []string {
+	return slices.DeleteFunc(cuts(HealthLines(f)...), func(l string) bool { return strings.HasPrefix(l, "  waits") })
+}
 
 func keys(lines []string) (fixes, findings bool) {
 	return slices.Contains(lines, "  key of fixes: after round 0/after code review/before any review"),
@@ -956,4 +960,503 @@ func inPlace(t *testing.T, when string, lines []string, it HealthItem, age strin
 			t.Errorf("%s: %q is missing:\n%s", when, w, text)
 		}
 	}
+}
+
+// waits is the lines on waits read at a time of the day, for one audience.
+func (r *healthRound) waitsFor(audience string, h, m int) []string {
+	r.t.Helper()
+	opts := testOpts(time.Date(2026, 12, 7, h, m, 0, 0, time.UTC))
+	opts.Herdr = r.team.Core
+	opts.Audience = audience
+	res, err := Read(context.Background(), r.dir, opts)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, l := range sectionOf(textOf(r.t, res), "Health") {
+		if strings.HasPrefix(l, "  waits") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (r *healthRound) waits(h, m int) []string {
+	r.t.Helper()
+	return r.waitsFor("", h, m)
+}
+
+func (r *healthRound) ask(at, item string, number int, audience string, blocking bool) {
+	r.t.Helper()
+	r.add(at, "question.asked", item, map[string]any{"number": number, "audience": audience,
+		"blocking": blocking, "question": "a question that is not repeated"})
+}
+
+func (r *healthRound) answer(at string, number int) {
+	r.t.Helper()
+	r.add(at, "question.answered", "", map[string]any{"number": number, "answer": "yes", "by": "operator"})
+}
+
+const none = "  waits: none"
+
+func TestHealthR3AC1(t *testing.T) {
+	r := newHealthRound(t)
+	r.item(hm(9, 1), "A")
+	r.item(hm(9, 1), "B")
+	r.item(hm(9, 1), "Q")
+	r.assign(hm(10, 0), "A", "implementation", "demo-impl")
+	r.assign(hm(10, 0), "B", "design", "demo-spec")
+	r.add(hm(10, 1), "approval", "Q", map[string]any{"feature": "f", "phase": "requirements",
+		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"})
+	r.done(hm(10, 5), "A", "implementation")
+	r.team.Core.Report(r.team.Register.Members["demo-spec"].Address, "working", 200)
+	wantLines(t, "a closed step while another agent works", r.waits(10, 32),
+		"  waits on orchestrator: A, next step, 27 min")
+
+	next := func(age string) string { return "  waits on orchestrator: A, next step, " + age }
+	r.add(hm(10, 40), "approval", "A", map[string]any{"feature": "f", "phase": "requirements",
+		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"})
+	wantLines(t, "an approval", r.waits(10, 42), next("2 min"))
+
+	r.ask(hm(10, 50), "A", 1, "operator", true)
+	wantLines(t, "a blocking question", r.waits(10, 52), "  waits on operator: question 1 of A, 2 min")
+	r.answer(hm(11, 0), 1)
+	wantLines(t, "its answer", r.waits(11, 3), next("3 min"))
+
+	r.ask(hm(11, 10), "A", 2, "operator", false)
+	r.answer(hm(11, 20), 2)
+	wantLines(t, "the answer to one that did not block", r.waits(11, 23), next("23 min"))
+
+	r.add(hm(11, 30), "round.hold", "", nil)
+	r.add(hm(11, 40), "round.resume", "", nil)
+	wantLines(t, "after a hold and a resume", r.waits(11, 45), next("45 min (5 min since resume)"))
+}
+
+func TestHealthR3AC2(t *testing.T) {
+	r := newHealthRound(t)
+	for _, id := range []string{"A", "B", "C"} {
+		r.item(hm(9, 1), id)
+	}
+	r.assign(hm(15, 0), "A", "design", "demo-spec")
+	r.assign(hm(15, 0), "B", "implementation", "demo-impl")
+	r.assign(hm(15, 0), "", "verify", "demo-tester")
+	r.assign(hm(15, 0), "", "test", "demo-tester")
+	r.assign(hm(15, 0), "C", "tasks", "demo-spec")
+	r.blocked(hm(15, 32), "A", "design")
+	r.add(hm(15, 33), "step.paused", "B", map[string]any{"step": "implementation"})
+	r.blocked(hm(15, 34), "", "verify")
+	r.blocked(hm(15, 35), "", "test")
+	want := []string{
+		"  waits on orchestrator: A, design blocked, 28 min",
+		"  waits on orchestrator: B, implementation paused, 27 min",
+		"  waits on orchestrator: round step verify blocked, 26 min",
+		"  waits on assistant: round step test blocked, 25 min",
+	}
+	wantLines(t, "blocked and paused steps", r.waits(16, 0), want...)
+
+	// Questions about another item, and about none, hide none of them.
+	r.ask(hm(16, 0), "C", 1, "operator", true)
+	r.ask(hm(16, 1), "", 2, "operator", true)
+	wantLines(t, "with other questions", r.waits(16, 2),
+		"  waits on orchestrator: A, design blocked, 30 min",
+		"  waits on orchestrator: B, implementation paused, 29 min",
+		"  waits on orchestrator: round step verify blocked, 28 min",
+		"  waits on assistant: round step test blocked, 27 min",
+		"  waits on operator: question 1 of C, 2 min",
+		"  waits on operator: round question 2, 1 min")
+
+	// A blocked step whose question is answered at 16:16 gives 1 min at 16:17.
+	r.ask(hm(16, 10), "A", 3, "operator", true)
+	wantLines(t, "a question of the blocked item", block(r.waits(16, 11), "  waits on orchestrator: A"))
+	r.answer(hm(16, 16), 3)
+	got := r.waits(16, 17)
+	if !slices.Contains(got, "  waits on orchestrator: A, design blocked, 1 min") {
+		t.Errorf("after the answer: %q, want the blocked design since 1 min and not 45", got)
+	}
+}
+
+func TestHealthR3AC3(t *testing.T) {
+	r := newHealthRound(t)
+	r.item(hm(9, 1), "A")
+	r.item(hm(9, 1), "B")
+	r.ask(hm(10, 0), "A", 1, "operator", true)
+	r.ask(hm(10, 1), "B", 2, "assistant", true)
+	r.ask(hm(10, 2), "B", 3, "operator", false)
+	for _, audience := range []string{"", "operator", "assistant"} {
+		wantLines(t, "for "+audience, r.waitsFor(audience, 10, 5),
+			"  waits on operator: question 1 of A, 5 min",
+			"  waits on assistant: question 2 of B, 4 min")
+		res := r.readAt(10, 5)
+		if text := strings.Join(sectionOf(textOf(t, res), "Health"), "\n"); strings.Contains(text, "not repeated") {
+			t.Errorf("Health repeats the text of a question:\n%s", text)
+		}
+	}
+
+	ref := r.add(hm(10, 6), "decision", "A", map[string]any{"decision": "drop", "by": "operator"})
+	r.addRef(hm(10, 7), "item.dropped", "A", map[string]any{}, ref)
+	wantLines(t, "of a dropped item", r.waits(10, 9),
+		"  waits on operator: question 1 of A, 9 min",
+		"  waits on assistant: question 2 of B, 8 min")
+	r.answer(hm(10, 10), 1)
+	r.answer(hm(10, 10), 2)
+	wantLines(t, "answered", r.waits(10, 11), none)
+}
+
+func (r *healthRound) request(at, item, repo string) {
+	r.t.Helper()
+	r.add(at, "merge.requested", item, map[string]any{"repo": repo, "branch": "b", "commit": "1111111", "against": "2222222"})
+}
+
+func TestHealthR3AC4(t *testing.T) {
+	r := newHealthRound(t)
+	r.item(hm(9, 1), "A")
+	r.codeReview(hm(9, 2), "A", 1)
+	r.request(hm(10, 0), "A", "app")
+	r.request(hm(10, 1), "A", "api")
+	r.request(hm(10, 30), "A", "app") // repeated: the first age stays
+	wantLines(t, "two repositories", r.waits(10, 40),
+		"  waits on assistant: A, merge in app, 40 min",
+		"  waits on assistant: A, merge in api, 39 min")
+	r.merge(hm(10, 50), "A", "merge.done")
+	wantLines(t, "the merge in one", r.waits(10, 51), "  waits on assistant: A, merge in api, 50 min")
+}
+
+func TestHealthR3AC6(t *testing.T) {
+	// One log with a wait of each of R3.AC1 to R3.AC4, one with that of R3.AC8.
+	each := func() *healthRound {
+		r := newHealthRound(t)
+		for _, id := range []string{"A", "B", "C"} {
+			r.item(hm(9, 1), id)
+		}
+		r.assign(hm(10, 0), "A", "design", "demo-spec")
+		r.done(hm(10, 1), "A", "design")
+		r.assign(hm(10, 2), "B", "design", "demo-spec")
+		r.blocked(hm(10, 3), "B", "design")
+		r.ask(hm(10, 4), "", 1, "operator", true)
+		r.codeReview(hm(10, 5), "C", 1)
+		r.request(hm(10, 6), "C", "app")
+		return r
+	}
+	after := func() *healthRound {
+		r := newHealthRound(t)
+		r.item(hm(9, 1), "A")
+		r.codeReview(hm(9, 2), "A", 1)
+		r.request(hm(9, 3), "A", "app")
+		r.merge(hm(9, 4), "A", "merge.done")
+		r.assign(hm(9, 5), "", "integration", "demo-impl")
+		r.done(hm(10, 0), "", "integration")
+		return r
+	}
+	marker := func(r *healthRound) {
+		if err := os.WriteFile(filepath.Join(r.dir, "state", "closed"), []byte("closed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const paused = "  waits: none shown, the round is paused"
+	const closed = "  waits: none shown, the round is closed"
+
+	for name, c := range map[string]struct {
+		build func() *healthRound
+		waits int
+	}{"each wait": {each, 4}, "after a round step": {after, 1}} {
+		open := c.build()
+		waits := open.waits(11, 0)
+		if len(waits) != c.waits || waits[0] == none {
+			t.Fatalf("%s: %q, want %d waits", name, waits, c.waits)
+		}
+		facts := open.health(11, 0)
+		for how, end := range map[string]struct {
+			do   func(r *healthRound)
+			want string
+		}{
+			"hold":            {func(r *healthRound) { r.add(hm(10, 10), "round.hold", "", nil) }, paused},
+			"round.closed":    {func(r *healthRound) { r.add(hm(10, 10), "round.closed", "", nil) }, closed},
+			"the marker":      {marker, closed},
+			"hold and marker": {func(r *healthRound) { r.add(hm(10, 10), "round.hold", "", nil); marker(r) }, closed},
+		} {
+			r := c.build()
+			end.do(r)
+			wantLines(t, name+", "+how, r.waits(11, 0), end.want)
+			wantLines(t, name+", "+how+": the other lines", r.health(11, 0), facts...)
+		}
+		r := c.build()
+		r.add(hm(10, 10), "round.hold", "", nil)
+		r.add(hm(10, 20), "round.resume", "", nil)
+		back := r.waits(11, 0)
+		if len(back) != len(waits) {
+			t.Fatalf("%s after resume: %q, want %q again", name, back, waits)
+		}
+		for i, l := range back {
+			if l != waits[i]+" (40 min since resume)" {
+				t.Errorf("%s after resume: %q, want %q and the time since the resume", name, l, waits[i])
+			}
+		}
+	}
+}
+
+func TestHealthR3AC7(t *testing.T) {
+	for _, scope := range []string{"diagnostic-only", ""} {
+		r := newHealthRound(t)
+		data := map[string]any{"title": "Item A", "kind": "reproduce-first", "source": "plan",
+			"worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/A", "branch": "b", "base": "main"}}}
+		if scope != "" {
+			data["scope"] = scope
+		}
+		r.add(hm(9, 1), "item.added", "A", data)
+		r.assign(hm(10, 0), "A", "reproduction", "demo-reviewer")
+		r.blocked(hm(10, 1), "A", "reproduction")
+		wantLines(t, scope+" blocked", r.waits(10, 3), "  waits on orchestrator: A, reproduction blocked, 2 min")
+		r.done(hm(10, 5), "A", "reproduction")
+		waits, second := r.waits(10, 10), block(r.health(10, 10), "  A:")[1:]
+		if scope == "" {
+			wantLines(t, "an ordinary item", waits, "  waits on orchestrator: A, next step, 5 min")
+			wantLines(t, "an ordinary item", second, "    code not reviewed")
+		} else {
+			wantLines(t, "a reported diagnostic", waits, none)
+			wantLines(t, "a reported diagnostic", second, "    diagnostic reported; code not reviewed")
+		}
+	}
+}
+
+func TestHealthR3AC8(t *testing.T) {
+	const follows = "  waits on assistant: what follows integration, "
+	// Two items, integration closed at 10:00: one merged, the other one as the
+	// case says.
+	build := func(review bool) *healthRound {
+		r := newHealthRound(t)
+		r.item(hm(9, 1), "A")
+		r.item(hm(9, 1), "B")
+		ref := r.add(hm(9, 2), "decision", "B", map[string]any{"decision": "drop", "by": "operator"})
+		r.addRef(hm(9, 2), "item.dropped", "B", map[string]any{}, ref)
+		r.codeReview(hm(9, 3), "A", 1)
+		r.request(hm(9, 4), "A", "app")
+		r.merge(hm(9, 5), "A", "merge.done")
+		if review {
+			r.assign(hm(9, 6), "", "integration", "demo-reviewer")
+			r.review(hm(10, 0), "", 1, "code", nil)
+		} else {
+			r.assign(hm(9, 6), "", "integration", "demo-impl")
+			r.done(hm(10, 0), "", "integration")
+		}
+		return r
+	}
+	for _, review := range []bool{true, false} {
+		r := build(review)
+		wantLines(t, "every item settled", r.waits(15, 4), follows+"5 h 4 min")
+		for i := range 5 {
+			r.add(hm(10, i+1), "note", "A", map[string]any{"section": "log"})
+		}
+		wantLines(t, "after five notes", r.waits(15, 4), follows+"5 h 4 min")
+		r.assign(hm(15, 5), "", "test", "demo-tester")
+		wantLines(t, "test handed out", r.waits(15, 6), none)
+		r.done(hm(15, 7), "", "test")
+		wantLines(t, "test closed", r.waits(15, 8), "  waits on assistant: what follows test, 1 min")
+		r.assign(hm(15, 9), "", "verify", "demo-tester")
+		r.done(hm(15, 10), "", "verify")
+		r.add(hm(15, 11), "delivery.merged", "", map[string]any{"head": "4444444"})
+		wantLines(t, "delivered", r.waits(15, 12), none)
+
+		// An item merged after that delivery has none.
+		r.item(hm(15, 13), "C")
+		r.codeReview(hm(15, 14), "C", 1)
+		r.request(hm(15, 15), "C", "app")
+		r.merge(hm(15, 16), "C", "merge.done")
+		wantLines(t, "merged after a delivery", r.waits(15, 17), none)
+	}
+
+	// The last item merged, or dropped, after integration was closed.
+	for _, drop := range []bool{false, true} {
+		r := newHealthRound(t)
+		r.item(hm(9, 1), "A")
+		r.assign(hm(9, 2), "A", "implementation", "demo-impl")
+		r.assign(hm(9, 3), "", "integration", "demo-impl")
+		r.done(hm(10, 0), "", "integration")
+		wantLines(t, "one item in implementation", r.waits(15, 4), none)
+		if drop {
+			ref := r.add(hm(15, 10), "decision", "A", map[string]any{"decision": "drop", "by": "operator"})
+			r.addRef(hm(15, 10), "item.dropped", "A", map[string]any{}, ref)
+		} else {
+			r.done(hm(15, 8), "A", "implementation")
+			r.codeReview(hm(15, 9), "A", 1)
+			r.request(hm(15, 9), "A", "app")
+			r.merge(hm(15, 10), "A", "merge.done")
+		}
+		wantLines(t, fmt.Sprintf("the last one settled, dropped %v", drop), r.waits(15, 11), follows+"1 min")
+	}
+
+	// None while a merged item is back, a second repository is open, or an item
+	// is queued.
+	back := build(false)
+	back.assign(hm(10, 1), "A", "fixes", "demo-impl")
+	wantLines(t, "back for a correction", block(back.waits(10, 5), "  waits on assistant: what"))
+	two := newHealthRound(t)
+	two.item(hm(9, 1), "A")
+	two.codeReview(hm(9, 2), "A", 1)
+	two.request(hm(9, 3), "A", "app")
+	two.request(hm(9, 3), "A", "api")
+	two.merge(hm(9, 4), "A", "merge.done")
+	two.assign(hm(9, 5), "", "integration", "demo-impl")
+	two.done(hm(10, 0), "", "integration")
+	wantLines(t, "a second repository", two.waits(10, 5), "  waits on assistant: A, merge in api, 1 h 2 min")
+	queued := build(false)
+	queued.item(hm(10, 1), "Q")
+	wantLines(t, "a queued item", queued.waits(10, 5), none)
+
+	// A round without a closed round step has none.
+	bare := newHealthRound(t)
+	bare.item(hm(9, 1), "A")
+	bare.codeReview(hm(9, 2), "A", 1)
+	bare.request(hm(9, 3), "A", "app")
+	bare.merge(hm(9, 4), "A", "merge.done")
+	wantLines(t, "no round step", bare.waits(10, 5), none)
+
+	// The question of a dropped item, or without an item, does not hide it.
+	asked := newHealthRound(t)
+	asked.item(hm(9, 1), "B")
+	asked.ask(hm(9, 2), "B", 1, "operator", true)
+	asked.ask(hm(9, 3), "", 2, "operator", true)
+	ref := asked.add(hm(9, 4), "decision", "B", map[string]any{"decision": "drop", "by": "operator"})
+	asked.addRef(hm(9, 4), "item.dropped", "B", map[string]any{}, ref)
+	asked.assign(hm(9, 5), "", "integration", "demo-impl")
+	asked.done(hm(10, 0), "", "integration")
+	wantLines(t, "open questions", asked.waits(10, 5),
+		"  waits on operator: question 1 of B, 1 h 3 min",
+		"  waits on operator: round question 2, 1 h 2 min",
+		follows+"5 min")
+}
+
+func TestHealthNFR1Waits(t *testing.T) {
+	ages := map[string]HealthAge{
+		"23 h 59 min":   {Minutes: 1439},
+		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)},
+		"time unknown":  {Unknown: true},
+	}
+	for words, age := range ages {
+		for _, name := range []string{"a", longName} {
+			for _, resume := range []bool{false, true} {
+				for _, number := range []int{12, 999_999_999_999_999, math.MaxInt} {
+					waits := []HealthWait{
+						{Kind: round.MoveNextStep, Owner: "orchestrator", Item: name},
+						{Kind: round.MoveStoppedStep, Owner: "orchestrator", Item: name, Step: "implementation", State: "blocked"},
+						{Kind: round.MoveStoppedStep, Owner: "orchestrator", Step: "integration", State: "blocked"},
+						{Kind: round.MoveQuestion, Owner: "assistant", Item: name, Question: number},
+						{Kind: round.MoveQuestion, Owner: "assistant", Question: number},
+						{Kind: round.MoveMerge, Owner: "assistant", Item: name, Repo: longRepo},
+						{Kind: round.MoveAfterRoundStep, Owner: "assistant", Step: "integration"},
+					}
+					for i := range waits {
+						waits[i].Age = age
+						if resume {
+							since := age
+							waits[i].Resumed = &since
+						}
+					}
+					entries := HealthLines(HealthFacts{Waits: waits})
+					// Only the widest lines, past that age or a number of 15 digits,
+					// leave a name less than 8 characters.
+					when := fmt.Sprintf("%s, name of %d, resume %v, number %d", words, len(name), resume, number)
+					if words != "106751 d 23 h" && number != math.MaxInt {
+						checkWidths(t, when, entries)
+					}
+					for _, l := range cuts(entries...) {
+						if n := utf8.RuneCountInString(l); n > 100 {
+							t.Errorf("%s: %d characters: %q", when, n, l)
+						}
+					}
+					got := cuts(entries[1:]...)
+					if len(got) != len(waits) {
+						t.Fatalf("%d lines for %d waits: %q", len(got), len(waits), got)
+					}
+					end := ", " + words
+					if resume {
+						end += " (" + words + " since resume)"
+					}
+					for i, l := range got {
+						if !strings.HasSuffix(l, end) {
+							t.Errorf("%q does not end with its ages %q", l, end)
+						}
+						if (i == 3 || i == 4) && !strings.Contains(l, "question "+strconv.Itoa(number)) {
+							t.Errorf("%q has not the whole number %d", l, number)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestHealthSection(t *testing.T) {
+	r := newHealthRound(t)
+	for _, id := range []string{"Q", "A", "B", "C", "D", "E", "F"} {
+		r.item(hm(9, 1), id)
+	}
+	integrate := func(at, id string) {
+		r.codeReview(at, id, 1)
+		r.request(at, id, "app")
+		r.merge(at, id, "merge.done")
+	}
+	integrate(hm(9, 2), "D")
+	integrate(hm(9, 3), "E")
+	r.add(hm(9, 4), "delivery.merged", "", map[string]any{"head": "4444444"})
+	integrate(hm(9, 5), "F")
+	for n := 1; n <= 11; n++ {
+		r.ask(hm(9, 6), "", n, "operator", false)
+		r.answer(hm(9, 6), n)
+	}
+
+	r.assign(hm(9, 20), "C", "round0", "demo-reviewer")
+	r.review(hm(9, 21), "C", 0, "tasks", nil, "major")
+	r.assign(hm(9, 22), "C", "fixes", "demo-spec")
+	r.done(hm(9, 23), "C", "fixes")
+	r.assign(hm(9, 24), "C", "implementation", "demo-impl")
+	r.done(hm(9, 25), "C", "implementation")
+
+	r.assign(hm(9, 30), "", "integration", "demo-reviewer")
+	r.review(hm(9, 56), "", 1, "code", nil, "blocker")
+
+	r.codeReview(hm(10, 0), "C", 1, "blocker")
+	r.assign(hm(10, 1), "C", "fixes", "demo-impl")
+	r.done(hm(10, 2), "C", "fixes")
+	r.codeReview(hm(10, 3), "C", 2, "major")
+	r.assign(hm(10, 4), "C", "fixes", "demo-impl")
+	r.done(hm(10, 5), "C", "fixes")
+	r.assign(hm(10, 6), "C", "review", "demo-reviewer")
+	r.review(hm(12, 51), "C", 3, "code", []string{"0.1", "1.1", "2.1"})
+	r.request(hm(12, 57), "C", "app")
+
+	r.assign(hm(13, 0), "A", "round0", "demo-reviewer")
+	r.review(hm(13, 1), "A", 0, "requirements", nil, "minor", "minor")
+	r.assign(hm(13, 2), "A", "fixes", "demo-spec")
+	r.done(hm(13, 3), "A", "fixes")
+	r.assign(hm(13, 4), "A", "design", "demo-spec")
+
+	r.assign(hm(13, 40), "B", "round0", "demo-reviewer")
+	r.review(hm(13, 50), "B", 0, "requirements", nil)
+	r.add(hm(13, 58), "approval", "B", map[string]any{"feature": "f", "phase": "requirements",
+		"commits": map[string]string{"app": "1111111"}, "walden": "0.21.0"})
+	r.assign(hm(14, 2), "B", "design", "demo-spec")
+	r.blocked(hm(14, 3), "B", "design")
+
+	r.done(hm(14, 33), "A", "design")
+	r.assign(hm(14, 48), "", "test", "demo-tester")
+	r.add(hm(14, 50), "round.hold", "", nil)
+	r.add(hm(14, 55), "round.resume", "", nil)
+	r.ask(hm(14, 56), "B", 12, "operator", true)
+
+	wantLines(t, "the section of the design", sectionOf(textOf(t, r.readAt(15, 0)), "Health"),
+		"  items: 1 queued, 3 active (1 ready), 2 delivered, 1 integrated since, 0 dropped",
+		"  waits on assistant: C, merge in app, 2 h 3 min (5 min since resume)",
+		"  waits on orchestrator: A, next step, 27 min (5 min since resume)",
+		"  waits on operator: question 12 of B, 4 min",
+		"  round step test 12 min, demo-tester, open",
+		"  round step closed last: integration, 5 h 4 min ago",
+		"  integration review 5 h 4 min ago: 1 blocker open",
+		"  A: design closed 27 min ago; fixes: 1 after round 0, 0 after code review",
+		"    code not reviewed",
+		"    round 0 on requirements: 2 minor open, before last fixes",
+		"  B: requirements approved 1 h 2 min ago; fixes: 0 after round 0, 0 after code review",
+		"    design 58 min, demo-spec, blocked; code not reviewed",
+		"    round 0 on requirements: no finding open",
+		"  C: review closed 2 h 9 min ago; fixes: 1 after round 0, 2 after code review",
+		"    review on code: no finding open")
 }

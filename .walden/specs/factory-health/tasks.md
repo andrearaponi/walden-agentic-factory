@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T09:35:39Z
-last_modified: 2026-12-23T11:05:50Z
+last_modified: 2026-12-23T11:12:50Z
 approved_fingerprint: sha256:c4a6203d96c43d4fdb997cb1af462f1242ed5e75b375e6ef51c04f2e766c40ab
 source_design_approved_at: 2026-12-23T09:17:51Z
 source_design_fingerprint: sha256:de07d3016d6bab51c6f82d7aca48334f9aff066f27bbfbac9eef76c061d03d58
@@ -63,7 +63,7 @@ The approved design holds the words of every line, the rules for the moves and t
       expect_output: "--- PASS: TestHealthNFR1Rows ("
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R1.AC4", "R1.AC5", "R2.AC1", "R2.AC2", "R2.AC3", "R2.AC4", "R2.AC5", "R4.AC1", "NFR1"]
 
-- [ ] 2. Show who has the next move and for how long
+- [x] 2. Show who has the next move and for how long
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC6`, `R3.AC7`, `R3.AC8`, `NFR1`, `NFR3`, `C2`, `C3`, `C5`
   - Design: The moves, The section, Options Considered (replay, moves in one list)
   - Add `Moves` to `internal/round/progress.go`, with the condition of `R3.AC8` as a function of the events so far and of their state, and the replay that finds its age. Add the lines on waits to `internal/status/health.go`, and the words for a held and a closed round.

@@ -499,7 +499,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	data.Attention = append(data.Attention, checkLines...)
 
-	data.Health = HealthLines(healthFacts(snap, now))
+	data.Health = HealthLines(healthFacts(snap, closed, now))
 
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant

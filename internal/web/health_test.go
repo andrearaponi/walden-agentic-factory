@@ -80,6 +80,7 @@ func TestHealthPage(t *testing.T) {
 	}
 	want := []string{
 		"items: 1 queued, 2 active (1 ready), 0 delivered, 0 integrated, 0 dropped",
+		"waits: none",
 		"round step verify 55 min, demo-tester, blocked",
 		"round step closed last: integration, 5 h 4 min ago, without a review",
 		"integration closed and never reviewed",

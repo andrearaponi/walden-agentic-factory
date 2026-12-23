@@ -93,6 +93,19 @@ type HealthIntegration struct {
 	Open      board.Counts
 }
 
+// HealthWait is a next move that somebody owes.
+type HealthWait struct {
+	Kind     round.MoveKind
+	Owner    string
+	Item     string // empty for a move of the round
+	Step     string
+	State    string
+	Repo     string
+	Question int
+	Age      HealthAge
+	Resumed  *HealthAge // the time since the resume, for an older move
+}
+
 // HealthFacts is everything that the lines of Health say.
 type HealthFacts struct {
 	Damaged bool // a complete line of the log is not valid
@@ -100,6 +113,8 @@ type HealthFacts struct {
 	Queued, Active, Ready, Delivered, Integrated, Dropped int
 	AfterDelivery                                         bool
 
+	WaitsOff    string // paused or closed: no wait is shown
+	Waits       []HealthWait
 	RoundOpen   []HealthStep
 	RoundClosed *HealthClosed
 	Integration *HealthIntegration
@@ -262,6 +277,15 @@ func HealthLines(f HealthFacts) []HealthEntry {
 	if keyOfFindings {
 		out = append(out, single(2, fixed("key of open findings: blocker/major/minor/nit")))
 	}
+	switch {
+	case f.WaitsOff != "":
+		out = append(out, single(2, fixed("waits: none shown, the round is "+f.WaitsOff)))
+	case len(f.Waits) == 0:
+		out = append(out, single(2, fixed("waits: none")))
+	}
+	for _, w := range f.Waits {
+		out = append(out, w.entry())
+	}
 	for _, s := range f.RoundOpen {
 		out = append(out, single(2, fixed("round step "+s.Step+" "+s.Age.words()+", "), named(s.Holder), fixed(", "+s.State)))
 	}
@@ -285,6 +309,36 @@ func HealthLines(f HealthFacts) []HealthEntry {
 		out = append(out, integration)
 	}
 	return append(out, items...)
+}
+
+// entry is the line of a wait: who has the move, what it is and how old it is.
+func (w HealthWait) entry() HealthEntry {
+	parts := []HealthPart{fixed("waits on " + w.Owner + ": ")}
+	switch w.Kind {
+	case round.MoveNextStep:
+		parts = append(parts, named(w.Item), fixed(", next step"))
+	case round.MoveStoppedStep:
+		if w.Item == "" {
+			parts = append(parts, fixed("round step "+w.Step+" "+w.State))
+		} else {
+			parts = append(parts, named(w.Item), fixed(", "+w.Step+" "+w.State))
+		}
+	case round.MoveQuestion:
+		if w.Item == "" {
+			parts = append(parts, fixed("round question "+strconv.Itoa(w.Question)))
+		} else {
+			parts = append(parts, fixed("question "+strconv.Itoa(w.Question)+" of "), named(w.Item))
+		}
+	case round.MoveMerge:
+		parts = append(parts, named(w.Item), fixed(", merge in "), named(w.Repo))
+	case round.MoveAfterRoundStep:
+		parts = append(parts, fixed("what follows "+w.Step))
+	}
+	age := ", " + w.Age.words()
+	if w.Resumed != nil {
+		age += " (" + w.Resumed.words() + " since resume)"
+	}
+	return HealthEntry{line(2, append(parts, fixed(age))...)}
 }
 
 // itemCounts is the first line, broken after the active items when the counts
@@ -423,6 +477,10 @@ func ageAt(at string, now time.Time) HealthAge {
 	if !ok {
 		return HealthAge{Unknown: true}
 	}
+	return minutesSince(then, now)
+}
+
+func minutesSince(then, now time.Time) HealthAge {
 	return HealthAge{Minutes: max(int(now.Sub(then)/time.Minute), 0)}
 }
 
@@ -434,12 +492,37 @@ func healthStep(step *board.Step, now time.Time) HealthStep {
 	return HealthStep{Step: step.Step, Holder: step.Holder, State: state, Age: ageAt(step.At, now)}
 }
 
-// healthFacts reads the facts of the section from one reading of the log.
-func healthFacts(snap *round.Snapshot, now time.Time) HealthFacts {
+// healthWaits is the moves that are owed, with their ages.
+func healthWaits(snap *round.Snapshot, now time.Time) []HealthWait {
+	resumed, hasResume := round.LastResumeTime(snap.Events, snap.State)
+	var out []HealthWait
+	for _, m := range round.Moves(snap.Events, snap.State) {
+		w := HealthWait{Kind: m.Kind, Owner: m.Owner, Item: m.Item, Step: m.Step, State: m.State,
+			Repo: m.Repo, Question: m.Question, Age: ageAt(m.At, now)}
+		if due, ok := round.ParseTime(m.At); ok && hasResume && due.Before(resumed) {
+			since := minutesSince(resumed, now)
+			w.Resumed = &since
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// healthFacts reads the facts of the section from one reading of the log and
+// the close marker. A closed round wins over a paused one.
+func healthFacts(snap *round.Snapshot, closed bool, now time.Time) HealthFacts {
 	if len(snap.Report.Problems) > 0 {
 		return HealthFacts{Damaged: true}
 	}
 	var f HealthFacts
+	switch {
+	case closed:
+		f.WaitsOff = "closed"
+	case snap.State.Status == "held":
+		f.WaitsOff = "paused"
+	default:
+		f.Waits = healthWaits(snap, now)
+	}
 	for _, e := range snap.Events {
 		f.AfterDelivery = f.AfterDelivery || e.Type == "delivery.merged"
 	}
@@ -491,7 +574,7 @@ func healthFacts(snap *round.Snapshot, now time.Time) HealthFacts {
 
 func healthItem(it *board.Item, c round.Corrections, now time.Time) HealthItem {
 	h := HealthItem{ID: it.ID, AfterRound0: c.AfterRound0, AfterReview: c.AfterCodeReview,
-		BeforeReview: c.BeforeReview, CodeReviewed: round.LastVerdict(it) != nil}
+		BeforeReview: c.BeforeReview, CodeReviewed: round.LastVerdict(it) != nil, Diagnostic: round.Reported(it)}
 	if r := round.LastResult(it); r != nil {
 		h.Result = &HealthResult{Step: r.Step, Phase: r.Phase, Repo: r.Repo, Age: ageAt(r.At, now)}
 	}
