@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T09:35:39Z
-last_modified: 2026-12-23T09:35:39Z
+last_modified: 2026-12-23T11:05:50Z
 approved_fingerprint: sha256:c4a6203d96c43d4fdb997cb1af462f1242ed5e75b375e6ef51c04f2e766c40ab
 source_design_approved_at: 2026-12-23T09:17:51Z
 source_design_fingerprint: sha256:de07d3016d6bab51c6f82d7aca48334f9aff066f27bbfbac9eef76c061d03d58
@@ -41,7 +41,7 @@ The approved design holds the words of every line, the rules for the moves and t
 
 **For the code review.** No proof reads whether the words are clear to a person. The review reads the section once in a terminal and once on the page, and tries the mutations that each task names.
 
-- [ ] 1. Show what each item and the round last produced, in the text and on the page
+- [x] 1. Show what each item and the round last produced, in the text and on the page
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC5`, `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R4.AC1`, `NFR1`, `NFR3`, `C2`, `C5`
   - Design: Facts from the log, The section, Lines and names, The page
   - Add the facts to `internal/round/progress.go`: the last result of an item, its corrections, the time of a block or a pause, and the round step closed last. Add `internal/status/health.go`, `Data.Health` with `json:"-"`, the section after Items in `internal/status/format.go`, and the same lines in a `block wide` after Items in `internal/web/page.go`. The function behind `web.Age` moves to `internal/status`, and `Age` keeps its results.

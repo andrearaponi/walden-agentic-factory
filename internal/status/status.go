@@ -49,6 +49,10 @@ type Data struct {
 	DiskFreeGB  float64    `json:"disk_free_gb"`
 	Events      []Event    `json:"events"`
 	Attention   []string   `json:"attention"`
+
+	// Health is the section of the text and of the page. It is not part of
+	// format 1.
+	Health []HealthEntry `json:"-"`
 }
 
 // Agent describes one team agent from team.tsv paired with Herdr state.
@@ -494,6 +498,8 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		return nil, err
 	}
 	data.Attention = append(data.Attention, checkLines...)
+
+	data.Health = HealthLines(healthFacts(snap, now))
 
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant

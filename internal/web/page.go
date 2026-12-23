@@ -346,18 +346,7 @@ func Age(asked, at string) string {
 	if now.Before(then) {
 		return ""
 	}
-	totalMin := int(now.Sub(then) / time.Minute)
-	days := totalMin / 1440
-	rest := totalMin % 1440
-	hours := rest / 60
-	mins := rest % 60
-	if days > 0 {
-		return fmt.Sprintf("%d d %d h", days, hours)
-	}
-	if hours > 0 {
-		return fmt.Sprintf("%d h %d min", hours, mins)
-	}
-	return fmt.Sprintf("%d min", mins)
+	return status.AgeWords(int(now.Sub(then) / time.Minute))
 }
 
 func esc(s string) string {
@@ -529,6 +518,13 @@ func renderPanel(index int, entry Entry, home string) string {
 	}
 	b.WriteString(`</section>`)
 
+	// Health
+	if len(d.Health) > 0 {
+		b.WriteString(`<section class="block wide"><h3>Health</h3>`)
+		b.WriteString(renderHealth(d.Health))
+		b.WriteString(`</section>`)
+	}
+
 	// Agents
 	b.WriteString(`<section class="block"><h3>Agents</h3>`)
 	if len(d.Agents) > 0 {
@@ -662,6 +658,33 @@ func renderItems(found []status.Item) string {
 		)
 	}
 	b.WriteString(`</tbody></table>`)
+	return b.String()
+}
+
+// renderHealth writes the lines of the text with every name in full.
+func renderHealth(entries []status.HealthEntry) string {
+	var b strings.Builder
+	b.WriteString(`<ul class="res health">`)
+	for _, entry := range entries {
+		b.WriteString(`<li>`)
+		for i, l := range entry {
+			if i == 0 {
+				b.WriteString(`<div>`)
+			} else {
+				b.WriteString(`<div class="sub">`)
+			}
+			for _, p := range l.Parts {
+				if p.Name {
+					fmt.Fprintf(&b, `<b>%s</b>`, esc(p.Text))
+				} else {
+					b.WriteString(esc(p.Text))
+				}
+			}
+			b.WriteString(`</div>`)
+		}
+		b.WriteString(`</li>`)
+	}
+	b.WriteString(`</ul>`)
 	return b.String()
 }
 
