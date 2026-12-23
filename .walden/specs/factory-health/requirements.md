@@ -12,7 +12,7 @@ approved_fingerprint:
 
 <!-- assumed: phase approvals are given by the operator's assistant after an independent round 0 of each phase, requirements included (decision of the operator, 2026-12-22) -->
 
-`factory status` and the page of `factory view` say which agents work and which phase each item is in. A working agent is a sign of life and not of progress: an item can stand still while another one keeps the team busy. This feature adds a Health section that says, from the event log alone, what each item last produced, how often it was corrected, what its last review found, and who has to make the next move. It also corrects four readings where something unknown looks like zero or like "all is well".
+`factory status` and the page of `factory view` say which agents work and which phase each item is in. A working agent is a sign of life and not of progress: an item can stand still while another one keeps the team busy. This feature adds a Health section that says, from the event log alone, what each item last produced, how often it was corrected, what its last review found, what the review of the integration left open, and who has to make the next move. It also corrects four readings where something unknown looks like zero or like "all is well".
 
 What was run on the base, in a scratch round with the fake Core and telemetry off:
 
@@ -22,6 +22,7 @@ What was run on the base, in a scratch round with the fake Core and telemetry of
 | An item is `ready` and its merge request is open | the event under Last events, until five newer ones push it out. As something that waits, with its age, it is only in `status --for assistant` |
 | The round step `verify` is blocked | the event under Last events, until five newer ones push it out. No section keeps it, or says who has the next move |
 | The round step `integration` is closed and `test` is not handed out | the same |
+| The review of `integration` found a blocker, while an item is still being built | after five newer events nothing in `status --for assistant`. `factory show --step integration` still lists the finding as open |
 | Two of four agents have the state `unknown` | the page counts `0/4 agents working` |
 | The lock folder cannot be read | `none in use` in the text and on the page, and no attention line |
 | The Git `HEAD` of a `ready` item's worktree cannot be read | no line, as when the review is current |
@@ -48,9 +49,9 @@ A wait is a fact and not a fault. The orchestrator can hold back a step on purpo
 <!-- assumed: no threshold and no new attention line for a long wait. No source gives a limit, and `wait` and `serve` have their own for holders, questions and merge requests (source: factory-wait R4 and R5, factory-serve R3 and R4) -->
 <!-- assumed: programs do not get Health in `status --json`, because format 1 has exactly 13 keys (source: factory-status R3.AC1 and R4.AC7). A second format is a separate decision and is not ruled out -->
 <!-- assumed: the reading of a damaged log follows `factory metrics`, which gives no number for a damaged complete line and ignores a cut last line (source: factory-metrics R1.AC3 and R1.AC5) -->
-<!-- assumed: after a round step the assistant has the next move, because it does the merges and the delivery and asks for each round step (source: assets/factory/roles/orchestrator.md, "Integration, manual test and final verify"). That move is due only when every item is settled: integration starts with two ready items, is repeated while others are still built, and sends fixes back to the items (source: SKILL.md, section 5; references/integration-and-delivery.md, section 1). A blocked `test` waits on the assistant too, who reads the tester's questions (source: assets/factory/roles/tester.md; references/running.md, section 4) -->
+<!-- assumed: after a round step the assistant has the next move, because it does the merges and the delivery and asks for each round step (source: assets/factory/roles/orchestrator.md, "Integration, manual test and final verify"). What comes after that step is due only when every item is settled: integration starts with two ready items and is repeated while others are still built (source: SKILL.md, section 5; references/integration-and-delivery.md, section 1). What the step found does not depend on that: its fixes go to the items' branches and then into the integration again (source: SKILL.md, section 5). The log keeps the findings and not who corrects them, so Health shows them as a fact (R2.AC5) and names nobody. A blocked `test` waits on the assistant too, who reads the tester's questions (source: assets/factory/roles/tester.md; references/running.md, section 4) -->
 <!-- assumed: a drop does not end the wait of a blocking question, because `status` goes on counting that question until it is answered -->
-<!-- assumed: R1.AC3 on round steps, R1.AC5, R2.AC4, R3.AC8 and R4.AC4 are the writer's own additions, from the runs above and from reading the state function -->
+<!-- assumed: R1.AC3 on round steps, R1.AC5, R2.AC4, R2.AC5, R3.AC8 and R4.AC4 are additions of the writer and of the independent review, from the runs above and from reading the state function -->
 
 ### Impact On Existing Contracts
 
@@ -92,7 +93,7 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 
 ### R2 Show corrections and what the last review left
 
-**User Story:** As an assistant, I want to see how much of an item's work is correction and what its review left open, so that I look at the right item first.
+**User Story:** As an assistant, I want to see how much of an item's work is correction, and what its review and that of the integration left open, so that I look at the right place first.
 
 #### Acceptance Criteria
 
@@ -104,6 +105,9 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
    - Acceptance check: this holds for an item that was never reviewed and for one with a clean round 0. Neither shows zero findings in the code. A clean code review does show that nothing was found.
 4. `R2.AC4` WHILE an active item has open findings and no review has followed its last closed correction, the system SHALL say in Health that they are from before that correction.
    - Acceptance check: after a review with a major and a closed `fixes` step, the major is still counted and marked as from before the correction. The next review removes the mark, whether it closes the major or not.
+5. `R2.AC5` WHEN the integration has had a review, the system SHALL show in Health the number of findings of the integration that are still open, by severity.
+   - Acceptance check, what the review found: two logs differ only in the review that closed `integration` at 10:00, with one blocker in the first and no finding in the second, and an item is in `implementation` in both. At 15:04 the first gives one open blocker and the second says that no finding is open. An `integration` that its holder closed without a review gives no number, and not zero.
+   - Acceptance check, how long it stays: the blocker is still there after five notes, after a merge, while `test` is open and after `test` was closed, and after a second review that does not close it. A review that closes it, a `finding.closed` and a finding left on a decision each end it. It is not among the findings of any item, and theirs are not in this number. Health names nobody for it. With every item settled, the wait of `R3.AC8` stands next to it.
 
 ### R3 Show who has the next move
 
@@ -122,7 +126,7 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 5. `R3.AC5` WHEN the move that a wait names is recorded, the system SHALL no longer show that wait.
    - Acceptance check: an assignment, an answer and a merge each end the waits they settle at the next reading, and no other. A drop ends the waits of the item for a step and for a merge, and not that of a question. A note and a read inbox end none.
 6. `R3.AC6` WHILE the round is held or closed, the system SHALL show in Health no wait.
-   - Acceptance check: with one wait of each kind, `hold`, `round.closed` and a regular file `state/closed` each remove all of them, and Health says that the round is paused or closed. A round that is both reads as closed. The facts of `R1` and `R2` stay. After `resume` the waits are back.
+   - Acceptance check: with two logs, one that has a wait of each of `R3.AC1` to `R3.AC4` and one that has the wait of `R3.AC8`, which cannot stand with all of those, `hold`, `round.closed` and a regular file `state/closed` each remove every wait, and Health says that the round is paused or closed. A round that is both reads as closed. The facts of `R1` and `R2` stay. After `resume` the waits are back.
 7. `R3.AC7` WHEN a standalone diagnostic has reported its result, the system SHALL show it in Health as reported and not as waiting for a next step.
    - Acceptance check: an item registered with the scope `diagnostic-only` that closed `reproduction` shows its result and no wait. An ordinary item that closed the same step waits for the next one. A diagnostic whose step is blocked waits as in `R3.AC2`.
 8. `R3.AC8` WHILE every item is settled, no round step is open and no `delivery.merged` has followed the round step that was closed last, the system SHALL show in Health that the round waits on the assistant for what comes after that step.
@@ -151,13 +155,13 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 #### Acceptance Criteria
 
 1. `R5.AC1` WHEN `factory view` shows a round, the system SHALL give in its panel the same Health as `factory status` for the same log, close marker and clock.
-   - Acceptance check: for a log with every kind of wait, a held one, a closed one, a damaged one and one without events, the items, numbers, ages and words for unknown are the same in both. Two rounds on one page keep their own. Markup in the repository name of a merge request is shown as text.
+   - Acceptance check: for a log with a wait of each of `R3.AC1` to `R3.AC4`, one with the wait of `R3.AC8` and an open finding of the integration, a held one, a closed one, a damaged one and one without events, the items, numbers, ages and words for unknown are the same in both. Two rounds on one page keep their own. Markup in the repository name of a merge request is shown as text.
 2. `R5.AC2` WHILE the window is 375 to 1440 CSS pixels wide, the system SHALL show Health without making the page scroll sideways.
    - Acceptance check: at 375, 704, 705, 1024, 1025, 1120, 1121 and 1440 pixels, which are both sides of each width where the page changes its layout, with item ids and agent names of 32 and of 64 characters, the longest that the log accepts, and an unbroken repository name of 200 characters outside ASCII, nothing covers other text, and who has the next move, its age and each number can be read in full. A question and a note of nearly 65,536 bytes add no text to Health.
 
 ## Non-Functional Requirements
 
-- `NFR1` **Short.** In the text, an active item takes at most three lines of 100 characters, one more for each wait. An open round step, the round step that was closed last and each wait of the round take one each. A long name is cut with `…`. A number, an age, a severity, the word unknown and the words of `R2.AC3` and `R2.AC4` never are, and no fact of `R1` or `R2` is left out for room. Bridges: `R1.AC2`, `R1.AC3`, `R1.AC5`, `R2.AC1`, `R2.AC2`, `R3.AC1`.
+- `NFR1` **Short.** In the text, an active item takes at most three lines of 100 characters, one more for each wait. An open round step, the round step that was closed last, the open findings of the integration and each wait of the round take one each. A long name is cut with `…`. A number, an age, a severity, the word unknown and the words of `R2.AC3` and `R2.AC4` never are, and no fact of `R1` or `R2` is left out for room. Bridges: `R1.AC2`, `R1.AC3`, `R1.AC5`, `R2.AC1`, `R2.AC2`, `R2.AC5`, `R3.AC1`.
 - `NFR2` **Read-only and offline.** Health comes from the same reading of the log as the rest of `status`. It writes no file, takes no log lock and calls neither Core nor the network. Bridges: `R1.AC4`, `R5.AC1`.
 - `NFR3` **Plain facts.** Health gives no order, no score and no colour that stands alone for a state. Bridges: `R3.AC1`, `R3.AC6`, `R3.AC8`, `R5.AC1`.
 
@@ -175,7 +179,8 @@ The note under Out Of Scope of `factory-status` that leaves an assistant panel o
 - A limit, an alert or a notification for a long wait, and any change to `factory wait`, `factory serve` or their thresholds.
 - Costs, tokens and time per item. `factory rework` and `factory costs` give them.
 - Judging whether a review loop converges, whether findings are related, or whether an item will be ready in time.
-- The findings of a review of the integration, which belong to no item. Health shows its open step, then the fact of `R1.AC5`, and the wait of `R3.AC8` when that is due.
+- Who corrects a finding of the integration, and whether an item already has the correction. An assignment names no finding, so the log does not say it. Health gives the number of `R2.AC5` until the log ends the finding.
+- What a round step found when it was closed without a review, such as a `test` that failed. Only the text of its closing says so, and Health cannot tell it from one that passed.
 - When a `queued` item should get its first step, and when a new integration is worth doing while other items are still worked on. The log has no event that makes either due, so Health gives the number of queued items and the round step closed last, and names nobody.
 - A first round step that nobody has asked for yet, and the parts of a delivery between the last round step and its merge, such as a pull request that waits on the operator. The log has no event that makes the first one due, and no command records the others.
 - The check for commits that no line of the board follows (`factory-status#R6.AC4`), which also skips a `HEAD` that cannot be read. It looks at open items that have left `queued`, and Health shows the open step or the wait of each of them, with its time, whether the `HEAD` can be read or not.
