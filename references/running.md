@@ -440,7 +440,7 @@ A **replaced** worker has another program in its terminal than the one that was 
 
 For a **lost** or **unverified** worker, look at `bin/factory agents list` again. If the state lasts, a person looks at the terminal and decides, with the same prepared commands. No replacement is safe before that look.
 
-An **old terminal that comes back** after `bin/factory agents remove`: before a new launch `agents list` shows `NAME TAKEN` with its address, and after one it can show `?` for the whole team. The removal printed the command that ends it, `bin/factory agents commands <name> --old <address>`: it prepares the commands that look at that terminal, end it and remove its record.
+An **old terminal that comes back** after `bin/factory agents remove`: before a new launch `agents list` shows `NAME TAKEN` with its address, and after one it can show `?` for the whole team. Core can bring back a kept terminal, so the removal of a kept record printed the command for it, `bin/factory agents commands <name> --old <address>`: it prepares the commands that look at that terminal, end it and remove its record.
 
 ### Back to work
 

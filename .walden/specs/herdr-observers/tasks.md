@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T03:22:36Z
+last_modified: 2026-12-23T03:27:02Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -184,7 +184,7 @@ A step without `covers` is a regression check that already passes. In each task 
     - command: ["sh", "-c", "sec=$(awk '/^## 11\\. Telemetry/{f=1} f&&/^## /&&!/^## 11\\. Telemetry/{exit} f' references/running.md); printf '%s\\n' \"$sec\" | grep -Eq '`telemetry\\.sdk\\.language`[^.]*`go`' && printf '%s\\n' \"$sec\" | grep -Fq 'board/events.jsonl' && printf '%s\\n' \"$sec\" | grep -Fq '`lifecycle.lock`' && ! printf '%s\\n' \"$sec\" | grep -Eq 'phases\\.(jsonl|lock)' && echo 'running.md section 11 updated to Go telemetry'"]
       expect_output: "running.md section 11 updated to Go telemetry"
 
-- [ ] 12. Run the commands for a person against two Cores
+- [x] 12. Run the commands for a person against two Cores
   - Requirements: `R1.AC5`, `R1.AC12`, `R1.AC16`, `R2.AC1`, `R2.AC3`, `NFR1`, `NFR2`
   - Design: Architecture (Selection of the Core, Commands for a person), Verification Plan (Test tooling, `V6`)
   - Notes: Compiled program, the stand-in of task 3, and two Cores that both have a terminal at the worker's address. A path of the round contains a space. Prepare each of the four commands in four places: an ordinary shell with neither `HC_SOCKET` nor `HC_SESSION`, one with each of the two, and a terminal of the round's Core. One of the ordinary shells has `HOME` and no `XDG` name. Run each as written in the file, once through a shell and once as the words of the JSON array without a shell. The environment has all eight selecting variables and the three markers `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `FACTORY_LAUNCH_ID` set for the other Core. The log shows only the round's Core, the exact arguments, and none of the markers. The count of executed cases is fixed in the test. The observer file runs `attach --observe` with the verified address and nothing else on a terminal. While the factory prepares any file, Core receives no input, stop, removal, resize, label or keep request: the log of the stand-in has only the handshake and the lists. The control is `agents remove --force` on a verified worker, whose stop and removal are in that log. When the round's Core is stopped, or another Core answers at that selection, there is no file. The steps of a person: release a kept worker, after which it works again; end and remove a replaced one, after which `agents add` starts a new launch; the same for a lost and an unverified one; and end an old terminal that came back after `agents remove`, with the `--old` file.
