@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // holdFile takes the flock of a file as another process would.
@@ -21,6 +22,22 @@ func holdFile(t *testing.T, path string) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// look is Look with a limit: a look never waits for the lock.
+func look(t *testing.T, s *Store, actor string) (pid int, running bool, err error) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pid, running, err = s.Look(actor)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second): // clock-bound
+		t.Fatal("the look waited")
+	}
+	return pid, running, err
 }
 
 // Every row of the table of the look: the mark is missing, free or held, with a
@@ -99,7 +116,7 @@ func TestPendingLook(t *testing.T) {
 				}
 			}
 
-			pid, running, err := s.Look(actor)
+			pid, running, err := look(t, s, actor)
 			var word *strconv.NumError
 			switch {
 			case r.want.word:
@@ -122,6 +139,14 @@ func TestPendingLook(t *testing.T) {
 		})
 	}
 
+	t.Run("the mark cannot be looked at", func(t *testing.T) {
+		s := newStore(t)
+		write(t, &Store{Dir: filepath.Dir(s.Dir)}, filepath.Base(s.Dir), "a file, not the folder")
+		pid, running, err := look(t, s, actor)
+		if pid != 0 || running || !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("%d %v %v", pid, running, err)
+		}
+	})
 	t.Run("no folder", func(t *testing.T) {
 		s := newStore(t)
 		if pid, running, err := s.Look(actor); pid != 0 || running || err != nil {

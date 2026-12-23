@@ -449,6 +449,39 @@ func TestPendingMoves(t *testing.T) {
 			func(l *moveLog) { l.leave("1.1") },
 			[]string{"assistant round integration review.round"}, nil},
 
+		// A later result of the item answers the one before it, of any kind. A
+		// blocked or paused step stays open, so it can end again.
+		{"blocked, then paused", stuck, []string{blocked},
+			func(l *moveLog) { l.step("wf-spec", "step.paused", "A", "design") },
+			[]string{"orchestrator item A step.paused"}, []string{blocked}},
+		{"paused, then blocked", func(l *moveLog) { assigned(l); l.step("wf-spec", "step.paused", "A", "design") },
+			[]string{"orchestrator item A step.paused"},
+			func(l *moveLog) { l.step("wf-spec", "step.blocked", "A", "design") },
+			[]string{blocked}, []string{"orchestrator item A step.paused"}},
+		{"blocked review, then its round", func(l *moveLog) {
+			l.assign("A", "wf-reviewer", "review")
+			l.step("wf-reviewer", "step.blocked", "A", "review")
+		}, []string{blocked}, func(l *moveLog) { l.review("A") }, []string{reviewed}, []string{blocked}},
+
+		// An assignment of an item says nothing on a round step.
+		{"round step done, an item is assigned", roundStep("integration", "step.done"),
+			[]string{"assistant round integration step.done"}, assigned,
+			[]string{work, "assistant round integration step.done"}, nil},
+		// Only the blockers and majors of that review keep it.
+		{"blocker left beside a minor, another round step", func(l *moveLog) {
+			integrationReview("blocker", "minor")(l)
+			l.leave("1.1")
+		}, []string{"assistant round integration review.round"},
+			func(l *moveLog) { l.assign("", "wf-tester", "test") },
+			[]string{"wf-tester work test test"}, []string{"assistant round integration review.round"}},
+		// A question or a decision answers only a diagnostic that reported.
+		{"paused diagnostic, asked and decided about", func(l *moveLog) {
+			l.assign("D", "wf-spec", "reproduction")
+			l.step("wf-spec", "step.paused", "D", "reproduction")
+		}, []string{"orchestrator item D step.paused"},
+			func(l *moveLog) { l.ask("D", "assistant", false); l.decide("D") },
+			[]string{"orchestrator item D step.paused", "assistant answer question 2"}, nil},
+
 		// Questions.
 		{"answer", func(l *moveLog) { l.ask("A", "operator", false) }, []string{"assistant answer question 2"},
 			func(l *moveLog) { l.answer(2) }, nil, []string{"assistant answer question 2"}},
@@ -506,4 +539,16 @@ func TestPendingMoves(t *testing.T) {
 			}
 		})
 	}
+
+	// Work is its holder's by name, also when that name is a role.
+	t.Run("work of an agent named like a role", func(t *testing.T) {
+		l := newMoveLog(t)
+		l.assign("A", Orchestrator, "design")
+		moves := l.moves()
+		m := moves[len(moves)-1]
+		if !m.For(Orchestrator, "") || m.For("wf-orchestrator", Orchestrator) {
+			t.Errorf("the work of the agent %q: its own %v, the orchestrator's %v", m.Owner,
+				m.For(Orchestrator, ""), m.For("wf-orchestrator", Orchestrator))
+		}
+	})
 }

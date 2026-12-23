@@ -299,11 +299,13 @@ func (p *reading) handOffs(r *report, moves []wait.Move) {
 }
 
 // wroteSince says whether an agent recorded an event in the scope of an
-// assignment after it.
+// assignment after it. An item and a round step of the same name are two
+// scopes.
 func (p *reading) wroteSince(agent string, assignment board.Event) bool {
 	scope := wait.Scope(assignment)
 	return slices.ContainsFunc(p.events, func(e board.Event) bool {
-		return e.Seq > assignment.Seq && e.Actor == agent && wait.Scope(e) == scope
+		return e.Seq > assignment.Seq && e.Actor == agent &&
+			(e.Item == nil) == (assignment.Item == nil) && wait.Scope(e) == scope
 	})
 }
 

@@ -86,6 +86,18 @@ func waitLine(out, actor string) string {
 	return ""
 }
 
+// reading is what pending prints for an agent. It is a child too, so that a
+// reading that hangs ends within a limit.
+func (c *compiledCore) reading(actor string) string {
+	c.t.Helper()
+	k := startChild(c.t, c.command(actor, "pending"))
+	k.ended()
+	if code := k.cmd.ProcessState.ExitCode(); code != 0 {
+		c.t.Fatalf("pending for %q: exit %d\n%s", actor, code, k.out.String())
+	}
+	return k.out.String()
+}
+
 // sees returns once pending, read by an agent, names the process of a wait
 // that the test started.
 func (c *compiledCore) sees(reader, actor string, k *child) string {
@@ -93,7 +105,7 @@ func (c *compiledCore) sees(reader, actor string, k *child) string {
 	want := "wait of " + actor + ": runs, process " + strconv.Itoa(k.cmd.Process.Pid) + "."
 	var line string
 	until(c.t, want, func() bool {
-		line = waitLine(c.run(reader, 0, "pending"), actor)
+		line = waitLine(c.reading(reader), actor)
 		return strings.HasPrefix(line, want)
 	})
 	return line
@@ -104,12 +116,12 @@ func TestPendingProcess(t *testing.T) {
 	c := compiledRound(t, buildServeBinary(t))
 	const none = "wait of assistant: none runs"
 	mark := filepath.Join(c.dir, "state", "cursors", "assistant.wait")
-	read := func() string { return waitLine(c.run("", 0, "pending"), "assistant") }
+	read := func() string { return waitLine(c.reading(""), "assistant") }
 
 	if line := read(); line != none {
 		t.Fatalf("before any wait: %q", line)
 	}
-	killed := startChild(t, c.command("", "wait", "--limit", "600"))
+	killed := startChild(t, c.command("", "wait", "--limit", "60"))
 	line := c.sees("", "assistant", killed)
 	if pid := strconv.Itoa(killed.cmd.Process.Pid); !strings.HasSuffix(line, "kill "+pid+".") {
 		t.Fatalf("no command for %s: %q", pid, line)

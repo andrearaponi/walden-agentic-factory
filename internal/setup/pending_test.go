@@ -103,6 +103,7 @@ func TestPendingTextsR3AC5(t *testing.T) {
 		"End one that this session did not start, or that you are not sure of, with the `kill` that this reading printed",
 		"run `bin/factory pending` again before anything else.",
 		"Never use a process ID from an earlier output, from a file or of another actor.",
+		"When the state of your wait is unknown, read again every 15 seconds for a minute.",
 		"When it stays unknown, "+noNewBlind,
 		"When the round is not held, read the open moves of `bin/factory pending`",
 		"`bin/factory status` and the Decisions of `board/STATUS.md`",
@@ -110,7 +111,8 @@ func TestPendingTextsR3AC5(t *testing.T) {
 		"When a held round is to go on, send the Resume prompt first.",
 		"again until it no longer says that the round is held, and only then read the open moves",
 		"end a longer one of your own before the first short one",
-		"Start one new wait at the end, unless your own still runs.")
+		"Start one new wait at the end, unless your own still runs.",
+		"You have one wait at a time.")
 	wantStatements(t, "the running guide", guide,
 		oldEvent, "A move that waits for a person's answer stays with that person.",
 		"A prompt without confirmation is not sent again.",
@@ -122,6 +124,7 @@ func TestPendingTextsR3AC5(t *testing.T) {
 		"Then run `bin/factory pending`, which says whether a wait of yours runs, on a held round too.",
 		"with the `kill` that this reading printed, never with an older number, "+
 			"and run `bin/factory pending` again before anything else.",
+		"When the state of your wait is unknown, read again.",
 		"When it stays unknown, "+noNewBlind,
 		"When the round is not held, read the open moves, with `bin/factory status` and the Decisions of `board/STATUS.md`",
 		"and only then send the Resume prompt.",
@@ -135,6 +138,7 @@ func TestPendingTextsR3AC5(t *testing.T) {
 		"Then it runs `bin/factory pending`, which says whether a wait of its own runs, on a held round too.",
 		"with the `kill` that this reading printed, never with an older number, "+
 			"and runs `bin/factory pending` again before anything else.",
+		"When the state of its wait is unknown, it reads again.",
 		"When it stays unknown, it ends no process, starts no wait and tells the operator.",
 		"When the round is not held, it reads the open moves, with `bin/factory status` and the Decisions of `board/STATUS.md`",
 		"and only then sends the Resume prompt.",

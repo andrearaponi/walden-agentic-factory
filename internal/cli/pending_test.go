@@ -23,6 +23,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 // minute is a time of the round of these tests, so many minutes after 12:00.
@@ -332,6 +333,13 @@ func TestPendingR1AC3(t *testing.T) {
 		"      And now?",
 		"    open for 5 min",
 		"  factory show A; factory show B")
+
+	// The times are those of the place where the command runs.
+	f.zone = time.FixedZone("east", 3600)
+	if out := f.pending(pImpl); !strings.Contains(out, "  #4 13:01 wf-orchestrator item.assigned A implementation to wf-implementer\n") {
+		t.Errorf("an hour east:\n%s", out)
+	}
+	f.zone = time.UTC
 
 	// An age of hours is said in hours.
 	f.clock.Advance(125 * time.Minute) // clock-bound
@@ -932,6 +940,34 @@ func TestPendingR2AC1(t *testing.T) {
 			t.Errorf("after a note of the holder:\n%s", out)
 		}
 	})
+	// An item may have the name of a round step: they are two scopes.
+	t.Run("an item named like the round step", func(t *testing.T) {
+		f := pendingRound(t)
+		f.addItem("test", "", "item-test", "walden-factory")
+		assigned := f.give(1, "", "wf-tester", "test")
+		f.event(2, "wf-tester", "note", "test", map[string]any{})
+		if got := seqsUnder(f.pending(noPane), handOffTitle); !slices.Equal(got, []int64{assigned}) {
+			t.Errorf("after a note about the item: %v, want %d", got, assigned)
+		}
+	})
+	t.Run("what the holder wrote before counts for nothing", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		f.ok(pSpec, "inbox")
+		f.close(2, "wf-spec", "A", "design", "done")
+		again := f.give(3, "A", "wf-spec", "fixes")
+		if got := seqsUnder(f.pending(noPane), handOffTitle); !slices.Equal(got, []int64{again}) {
+			t.Errorf("the second hand-off: %v, want %d\n%s", got, again, f.pending(noPane))
+		}
+	})
+	t.Run("a step that went to another holder", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		second := f.give(2, "A", "wf-implementer", "design")
+		if got := seqsUnder(f.pending(noPane), handOffTitle); !slices.Equal(got, []int64{second}) {
+			t.Errorf("hand-offs %v, want %d\n%s", got, second, f.pending(noPane))
+		}
+	})
 	t.Run("delivered, and assigned to oneself", func(t *testing.T) {
 		f := pendingRound(t)
 		f.worktree("walden-factory", "event-log")
@@ -1010,6 +1046,15 @@ func TestPendingR2AC2(t *testing.T) {
 	}
 }
 
+// launchPhase puts the launch of an agent in a phase, in the register.
+func (f *fixture) launchPhase(name string, phase roundpkg.LaunchPhase) {
+	f.t.Helper()
+	l := f.rig.Register.Members[name]
+	l.Phase = phase
+	f.rig.Register.Members[name] = l
+	(&coreRound{fixture: f, folder: f.rig.Folder, reg: f.rig.Register}).save()
+}
+
 func TestPendingR2AC3(t *testing.T) {
 	count := func(t *testing.T, f *fixture) []string {
 		t.Helper()
@@ -1027,8 +1072,9 @@ func TestPendingR2AC3(t *testing.T) {
 	f.give(11, "B", "wf-spec", "design")
 	f.close(12, "wf-spec", "B", "design", "done")
 	// The orchestrator is not ready: its row counts all the same.
-	f.report(orch, "blocked", 200)
+	f.launchPhase(orch, roundpkg.Bound)
 	wantLines(t, count(t, f), "events new for wf-orchestrator: 2, the oldest #"+strconv.FormatInt(first, 10)+", 50 min")
+	f.launchPhase(orch, roundpkg.Ready)
 	if out := f.pending(pOrch); strings.Contains(out, "events new for") {
 		t.Errorf("the orchestrator is given the count:\n%s", out)
 	}
@@ -1101,6 +1147,22 @@ func TestPendingR2AC4(t *testing.T) {
 			})
 		}
 	}
+	t.Run("two agents at once", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		f.give(2, "B", "wf-implementer", "design")
+		first := damage["a word"](f, "wf-spec")
+		second := damage["past the end"](f, "wf-implementer")
+		out := f.pending(noPane)
+		for _, line := range []string{first, second} {
+			if !strings.Contains(out, line+"\n") {
+				t.Errorf("no line %q:\n%s", line, out)
+			}
+		}
+		if strings.Contains(out, "Hand-offs") {
+			t.Errorf("an arrival is claimed:\n%s", out)
+		}
+	})
 	t.Run("no file", func(t *testing.T) {
 		f := pendingRound(t)
 		f.give(1, "A", "wf-spec", "design")
@@ -1111,8 +1173,8 @@ func TestPendingR2AC4(t *testing.T) {
 }
 
 func TestPendingNFR2(t *testing.T) {
-	const hostile = "a\x1b[2Kb\rc\ad\u009be"
-	const shownAs = "a\ufffd[2Kb\ufffdc\ufffdd\ufffde"
+	const hostile = "a\x1b[2Kb\rc\ad\u009be\u2028f\u2029g"
+	const shownAs = "a\ufffd[2Kb\ufffdc\ufffdd\ufffde\ufffdf\ufffdg"
 	f := pendingRound(t)
 	f.event(0, orch, "item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first",
 		"scope": "diagnostic-only", "source": "plan", "worktrees": []any{map[string]any{
@@ -1136,7 +1198,7 @@ func TestPendingNFR2(t *testing.T) {
 			t.Errorf("for %q, no %q:\n%q", c.pane, c.want, out)
 		}
 		for _, r := range out {
-			if r != '\n' && unicode.IsControl(r) {
+			if r != '\n' && unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
 				t.Errorf("for %q: control character %U:\n%q", c.pane, r, out)
 				break
 			}
@@ -1146,6 +1208,21 @@ func TestPendingNFR2(t *testing.T) {
 	if out := f.ok(noPane, "inbox").stdout; !strings.Contains(out, "    "+hostile+"\n") {
 		t.Errorf("inbox: %q", out)
 	}
+
+	// A review is printed with the closing line that inbox gives it.
+	f = pendingRound(t)
+	f.give(1, "A", "wf-reviewer", "review")
+	review := "#" + strconv.FormatInt(f.reviewed(2, "A", "blocker"), 10) + " "
+	lines := section(f.pending(pOrch), "== Open for ")
+	for _, l := range strings.Split(f.ok(pOrch, "inbox").stdout, "\n") {
+		if strings.HasPrefix(l, review) {
+			if !strings.Contains(l, " DONE A review @ ") || !slices.Contains(lines, "  "+l) {
+				t.Errorf("inbox gives %q, pending %q", l, lines)
+			}
+			return
+		}
+	}
+	t.Errorf("inbox has no line of the review %s", review)
 }
 
 // mark writes the wait mark of an actor beside its lock file. A held one is
@@ -1478,7 +1555,8 @@ func TestPendingR4AC5(t *testing.T) {
 		f.mark(orch, "4242\n", false)
 		release := hold(t, f.lockFile(orch))
 		other := f.start(pImpl, "--limit", "600")
-		wantLines(t, waitsOf(f.pending(pOrch)),
+		reading := f.launch(pOrch, "pending").result()
+		wantLines(t, waitsOf(reading.stdout),
 			"wait of "+orch+": unknown: another command holds state/cursors/"+orch+
 				".lock, a prompt on its way does so for up to 10 seconds, read again")
 		other.goesOn()
