@@ -457,7 +457,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 
 	// Pending and Attention must agree even if close lands during this read.
-	closed := isRoundClosed(f.Dir, snap.State)
+	closed := round.Closed(f.Dir, snap.State)
 	atRest := closed || data.PausedSince != nil
 	for _, a := range data.Agents {
 		if a.Cause == "" {
