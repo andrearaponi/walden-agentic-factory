@@ -30,6 +30,8 @@ func TestRepeatsR1AC3(t *testing.T) {
 			{form + ": the total", `"the"`},
 			{form + ":", "nothing"},
 			{form + ": " + long, `"abcdefghijabcdefghijabcdefghijabcdefghij…"`},
+			// The cut counts characters, not bytes.
+			{form + ": " + strings.Repeat("é", 41), `"` + strings.Repeat("é", 40) + `…"`},
 		} {
 			r := f.refused(pRev, submit(f.roundFile(f.titled(0, dir, "A new defect", c.title)), "A"))
 			want := "factory review submit: findings[1].title: after \"" + form + ":\" stands " + c.stands +

@@ -32,6 +32,7 @@ func TestRepeatsR1AC1Reading(t *testing.T) {
 		{"MADE BY ITS CORRECTION: 1.1", "made by its correction", "1.1", true},
 		{"  still open: 1.1 x", "still open", "1.1", true},
 		{"still open: 0.18: a table", "still open", "0.18", true},
+		{"still open: 0.18:a table", "still open", "0.18", true},
 		{"returned: 0.3, the date", "returned", "0.3", true},
 		{"still open:1.1 x", "still open", "1.1", true},
 		{"still open: 1.1.", "still open", "1.1", true},

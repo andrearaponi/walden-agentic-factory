@@ -10,34 +10,20 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba",
-        "after_code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba"
+        "before_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
+        "after_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3"
       },
       "requirements_fingerprint": "sha256:318fb0c89ad876fd12056da358828442bac223eebc5dae9198a08406cf871f01",
       "design_fingerprint": "sha256:afea927d2eee06a5e437ab0d354cf832c3f881063a4759902a7105bd6313415e",
       "tasks_fingerprint": "sha256:be1bbb870ff31042a6d081b7df7f3241976c647becbf8df3bb1dbbc161d58157",
-      "code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba",
+      "code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
       "tree": {
-        "commit": "65cb0061024e5f32a5187c01da54fa78e00944bd",
+        "commit": "e0b77f6029569e4f315fae0d415b2722e929d587",
         "paths": {
-          "assets/factory/PLAN.md": "100644:17efd0eb5f3bb6b7419c20cdbc4b592820edcd2a",
-          "assets/factory/board/_ITEM.md": "100644:69e65362c1b216e611a2bbb090f3d77aacd8931b",
-          "assets/factory/roles/implementer.md": "100644:13bc4e93786a18f2aef81d5e3203eb64372d7525",
-          "assets/factory/roles/orchestrator.md": "100644:76d6d537b8a2765ca9441b1a3b9aa64c0044cb74",
-          "assets/factory/roles/reviewer.md": "100644:2739a428207bc94109680647622d11dd1f5f4b1a",
-          "assets/factory/roles/spec.md": "100644:3a0997525516239a389977ed661397a9f7169c51",
-          "assets/factory/skills/README.md": "100644:bfabb2376e2d1d591260e18e562c7a47da2dfc3c",
-          "assets/factory/skills/principle-attack-the-premise/SKILL.md": "100644:87018833c271a6559fbaf7b7061e1dd500d8466b",
-          "internal/cli/repeats_test.go": "100644:9ef0a66561737fd7df25ce7b4296507bf9a3cfdb",
-          "internal/cli/review.go": "100644:c52d1c9770bb841dae9a47b96d6e892fe9ad172c",
-          "internal/round/repeats.go": "100644:e707341e1681168ae5aae5ff7f35f52ca1820e88",
-          "internal/round/repeats_test.go": "100644:4c68fef4ccc97fd26a496844c665e5a7b9c78964",
-          "internal/setup/repeats_test.go": "100644:6e939a3d8954384abe8c0f196bb6660f98e51e90",
-          "internal/status/repeats_test.go": "100644:405016f34fd9cfa4aaa48f5fad068f552b5b9d43",
-          "internal/status/status.go": "100644:84fa650b87b199c93b90bc6740aad23b07ea149d",
-          "references/lessons.md": "100644:32b2ca134d2968670828995eca09e5bb4514e56f",
-          "references/running.md": "100644:2eb7fa0f6a554c1f8c10da8874fe7157440fb7d8",
-          "tests/formats.test.sh": "100755:ba43a5fc42719ec104ea5646aa6ec80144557900"
+          "internal/cli/repeats_test.go": "100644:6d18a30862fba21f29298721941830bd32b35de1",
+          "internal/round/repeats_test.go": "100644:3511cafd35fdbf906791e4f36d77443838424ed7",
+          "internal/setup/repeats_test.go": "100644:427451dbbc63640a697d7066dba8a9eedaaec59a",
+          "references/lessons.md": "100644:01d9c2c2e1f9093c0594d88788c100c93291f247"
         }
       },
       "statements": {
@@ -76,8 +62,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:d7818673890eddd9e67e7f4c07c7bf25d209227af312ab280237ade8a0bf6bd3",
-          "duration_ms": 1775
+          "output_digest": "sha256:44492191a0193641f5539d4dca65174349a0fd6d96daf4dda6713360901a5a67",
+          "duration_ms": 2266
         },
         {
           "command": [
@@ -90,11 +76,11 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:909f3268f0f604d740de2c40194db9baf7cbb4d794b74d9041dbee83497032d8",
-          "duration_ms": 25123
+          "duration_ms": 26621
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-23T05:18:59Z"
+      "verified_at": "2026-12-23T06:44:24Z"
     },
     "2": {
       "task_fingerprint": "sha256:dc8f8f0a460a26377d08d40d708c1d4297501d88273830129d4e5174f4cfbda2",
@@ -104,34 +90,20 @@
         "policy": "verify-purity/v1",
         "assertion_result": "passed",
         "integrity": "pure",
-        "before_code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba",
-        "after_code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba"
+        "before_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
+        "after_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3"
       },
       "requirements_fingerprint": "sha256:318fb0c89ad876fd12056da358828442bac223eebc5dae9198a08406cf871f01",
       "design_fingerprint": "sha256:afea927d2eee06a5e437ab0d354cf832c3f881063a4759902a7105bd6313415e",
       "tasks_fingerprint": "sha256:be1bbb870ff31042a6d081b7df7f3241976c647becbf8df3bb1dbbc161d58157",
-      "code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba",
+      "code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
       "tree": {
-        "commit": "65cb0061024e5f32a5187c01da54fa78e00944bd",
+        "commit": "e0b77f6029569e4f315fae0d415b2722e929d587",
         "paths": {
-          "assets/factory/PLAN.md": "100644:17efd0eb5f3bb6b7419c20cdbc4b592820edcd2a",
-          "assets/factory/board/_ITEM.md": "100644:69e65362c1b216e611a2bbb090f3d77aacd8931b",
-          "assets/factory/roles/implementer.md": "100644:13bc4e93786a18f2aef81d5e3203eb64372d7525",
-          "assets/factory/roles/orchestrator.md": "100644:76d6d537b8a2765ca9441b1a3b9aa64c0044cb74",
-          "assets/factory/roles/reviewer.md": "100644:2739a428207bc94109680647622d11dd1f5f4b1a",
-          "assets/factory/roles/spec.md": "100644:3a0997525516239a389977ed661397a9f7169c51",
-          "assets/factory/skills/README.md": "100644:bfabb2376e2d1d591260e18e562c7a47da2dfc3c",
-          "assets/factory/skills/principle-attack-the-premise/SKILL.md": "100644:87018833c271a6559fbaf7b7061e1dd500d8466b",
-          "internal/cli/repeats_test.go": "100644:9ef0a66561737fd7df25ce7b4296507bf9a3cfdb",
-          "internal/cli/review.go": "100644:c52d1c9770bb841dae9a47b96d6e892fe9ad172c",
-          "internal/round/repeats.go": "100644:e707341e1681168ae5aae5ff7f35f52ca1820e88",
-          "internal/round/repeats_test.go": "100644:4c68fef4ccc97fd26a496844c665e5a7b9c78964",
-          "internal/setup/repeats_test.go": "100644:6e939a3d8954384abe8c0f196bb6660f98e51e90",
-          "internal/status/repeats_test.go": "100644:405016f34fd9cfa4aaa48f5fad068f552b5b9d43",
-          "internal/status/status.go": "100644:84fa650b87b199c93b90bc6740aad23b07ea149d",
-          "references/lessons.md": "100644:32b2ca134d2968670828995eca09e5bb4514e56f",
-          "references/running.md": "100644:2eb7fa0f6a554c1f8c10da8874fe7157440fb7d8",
-          "tests/formats.test.sh": "100755:ba43a5fc42719ec104ea5646aa6ec80144557900"
+          "internal/cli/repeats_test.go": "100644:6d18a30862fba21f29298721941830bd32b35de1",
+          "internal/round/repeats_test.go": "100644:3511cafd35fdbf906791e4f36d77443838424ed7",
+          "internal/setup/repeats_test.go": "100644:427451dbbc63640a697d7066dba8a9eedaaec59a",
+          "references/lessons.md": "100644:01d9c2c2e1f9093c0594d88788c100c93291f247"
         }
       },
       "statements": {
@@ -168,8 +140,8 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:afb7b4d99f0622457eb1c70fda89057670bdb729aad8c5370de62e394373cfe1",
-          "duration_ms": 1275
+          "output_digest": "sha256:ff8174441a62ee9d723001ebb78fd8cc7f5270892b09db1829b1f3cc70db73ad",
+          "duration_ms": 1329
         },
         {
           "command": [
@@ -182,47 +154,34 @@
           "expected_exit": 0,
           "actual_exit": 0,
           "output_digest": "sha256:909f3268f0f604d740de2c40194db9baf7cbb4d794b74d9041dbee83497032d8",
-          "duration_ms": 31950
+          "duration_ms": 26004
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-23T05:18:59Z"
+      "verified_at": "2026-12-23T06:44:24Z"
     },
     "3": {
       "task_fingerprint": "sha256:0c2ee9123d1f915e3f339f108cbec919ced377830be90e56e7b22d7ddba7228d",
       "task_fingerprint_scheme": "walden/task-definition/v2",
       "execution": {
-        "origin": "complete",
-        "policy": "completion-post-state/v1",
+        "origin": "verify",
+        "policy": "verify-purity/v1",
         "assertion_result": "passed",
-        "integrity": "post-state",
-        "after_code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba"
+        "integrity": "pure",
+        "before_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
+        "after_code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3"
       },
       "requirements_fingerprint": "sha256:318fb0c89ad876fd12056da358828442bac223eebc5dae9198a08406cf871f01",
       "design_fingerprint": "sha256:afea927d2eee06a5e437ab0d354cf832c3f881063a4759902a7105bd6313415e",
       "tasks_fingerprint": "sha256:be1bbb870ff31042a6d081b7df7f3241976c647becbf8df3bb1dbbc161d58157",
-      "code_identity": "sha256:3e1c0bd910b9074a6548e82cf59cd855c149c3a29c9c01ee52f9403151a6ffba",
+      "code_identity": "sha256:89ea0bfdb67ee27d6f28d718d6eed732f5479be66b0555abd175444cd0e273d3",
       "tree": {
-        "commit": "65cb0061024e5f32a5187c01da54fa78e00944bd",
+        "commit": "e0b77f6029569e4f315fae0d415b2722e929d587",
         "paths": {
-          "assets/factory/PLAN.md": "100644:17efd0eb5f3bb6b7419c20cdbc4b592820edcd2a",
-          "assets/factory/board/_ITEM.md": "100644:69e65362c1b216e611a2bbb090f3d77aacd8931b",
-          "assets/factory/roles/implementer.md": "100644:13bc4e93786a18f2aef81d5e3203eb64372d7525",
-          "assets/factory/roles/orchestrator.md": "100644:76d6d537b8a2765ca9441b1a3b9aa64c0044cb74",
-          "assets/factory/roles/reviewer.md": "100644:2739a428207bc94109680647622d11dd1f5f4b1a",
-          "assets/factory/roles/spec.md": "100644:3a0997525516239a389977ed661397a9f7169c51",
-          "assets/factory/skills/README.md": "100644:bfabb2376e2d1d591260e18e562c7a47da2dfc3c",
-          "assets/factory/skills/principle-attack-the-premise/SKILL.md": "100644:87018833c271a6559fbaf7b7061e1dd500d8466b",
-          "internal/cli/repeats_test.go": "100644:9ef0a66561737fd7df25ce7b4296507bf9a3cfdb",
-          "internal/cli/review.go": "100644:c52d1c9770bb841dae9a47b96d6e892fe9ad172c",
-          "internal/round/repeats.go": "100644:e707341e1681168ae5aae5ff7f35f52ca1820e88",
-          "internal/round/repeats_test.go": "100644:4c68fef4ccc97fd26a496844c665e5a7b9c78964",
-          "internal/setup/repeats_test.go": "100644:6e939a3d8954384abe8c0f196bb6660f98e51e90",
-          "internal/status/repeats_test.go": "100644:405016f34fd9cfa4aaa48f5fad068f552b5b9d43",
-          "internal/status/status.go": "100644:84fa650b87b199c93b90bc6740aad23b07ea149d",
-          "references/lessons.md": "100644:32b2ca134d2968670828995eca09e5bb4514e56f",
-          "references/running.md": "100644:2eb7fa0f6a554c1f8c10da8874fe7157440fb7d8",
-          "tests/formats.test.sh": "100755:ba43a5fc42719ec104ea5646aa6ec80144557900"
+          "internal/cli/repeats_test.go": "100644:6d18a30862fba21f29298721941830bd32b35de1",
+          "internal/round/repeats_test.go": "100644:3511cafd35fdbf906791e4f36d77443838424ed7",
+          "internal/setup/repeats_test.go": "100644:427451dbbc63640a697d7066dba8a9eedaaec59a",
+          "references/lessons.md": "100644:01d9c2c2e1f9093c0594d88788c100c93291f247"
         }
       },
       "statements": {
@@ -252,12 +211,12 @@
           ],
           "expected_exit": 0,
           "actual_exit": 0,
-          "output_digest": "sha256:2bcf40a1125d90f040cfd8e7db046b16c2159fa6002703a4b152a80de8b6c979",
-          "duration_ms": 1411
+          "output_digest": "sha256:b5f64417ebdebd1206c8161483b4eacbf8f38fe99d6d5f5b71bf60f874dd7440",
+          "duration_ms": 1255
         }
       ],
       "result": "passed",
-      "verified_at": "2026-12-23T05:08:49Z"
+      "verified_at": "2026-12-23T06:44:24Z"
     }
   }
 }

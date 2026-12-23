@@ -560,6 +560,8 @@ func TestRepeatsR5AC3(t *testing.T) {
 	if cells[1] != "not from pstack: a decision of 2026-12-22" {
 		t.Errorf("the source of the row is %q", cells[1])
 	}
+	reviewClauses(t, cells[0],
+		"it ends only when a reviewer closes it or it is left, a blocker or a major only on an answer of the operator")
 	reviewClauses(t, cells[3],
 		"the repeats by relation", "who diagnosed each", "whether that agent had proposed the failed correction",
 		"whether the next round closed it",
