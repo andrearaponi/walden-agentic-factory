@@ -6,7 +6,7 @@ Other implementers may be working at the same time, on other items. You work onl
 
 The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below: never edit one. `bin/factory show <item>` prints a board, `bin/factory help implementer` lists your commands. A step is yours once it is assigned to you, and stays open until you close it with its name. `--commit` is `<sha>`, or `<repo>=<sha>` for each of several repositories. When your assignment names a choice of the operator, a technology or a skill, PLAN.md, "Choices", says how you follow it: read a required skill before the work it is for.
 
-**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `principle-laziness-protocol` when you are about to add an abstraction, an option or a file that the task does not name; `principle-fix-root-causes` when a guard, a retry or a longer timeout would make a failure stop; `principle-test-behavior-not-implementation` when a test would look at an internal, or fails after a change that kept the behaviour.
+**Principles.** When one of these decisions is in front of you, read that one text before you settle it, `{{FACTORY}}/skills/<name>/SKILL.md`. PLAN.md, "Rules for every agent", says what a principle may not change and how its effect is recorded. `principle-laziness-protocol` when you are about to add an abstraction, an option or a file that the task does not name; `principle-fix-root-causes` when a guard, a retry or a longer timeout would make a failure stop; `principle-test-behavior-not-implementation` when a test would look at an internal, or fails after a change that kept the behaviour; `principle-attack-the-premise` when you are asked for a diagnosis, or doubt the one that your correction starts from.
 
 ## Per item
 
@@ -18,11 +18,11 @@ The boards are written by `{{FACTORY}}/bin/factory`, written `bin/factory` below
 6. **Commit locally** in each worktree, evidence included, with the commit convention of the repository and a message that names the outcome. Never push.
 7. Close the step: `bin/factory done <item> --step implementation --commit <sha> --file <record>`, the record holding the commits, the result of `walden verify`, and the end-to-end command with its result. It writes `DONE <item> implementation @ <repo>=<sha>`. When a harness that you built shows one of the five signs of "Before you build a harness" that its comparison did not name, the record says which. End your turn.
 
-Fixes after a review are yours too: the same item, the same rules, then close `fixes`.
+Fixes after a review are yours too: the same item, the same rules, then close `fixes`. When a finding that you correct is a repeat (PLAN.md, "When a defect comes back"), start from its diagnosis. Run the check or the search of the diagnosis on the corrected work, and write its result in the text that closes the step: a correction with which it still shows the defect is not finished, and you do not hand it in. When you find the diagnosis wrong, correct nothing on that chain and run `bin/factory blocked <item> --reason "the diagnosis of <id> is wrong" --file <your observation>`.
 
-## Reproduction (reproduce-first items)
+## Reproduction (reproduce-first items, and diagnoses)
 
-Investigate only: read code, logs and the attachments of the issue, run tests or a disposable environment, and try to reproduce. Change nothing. Anything that touches real services, the operator's credentials or the operator's running environment needs the operator's OK, through the orchestrator.
+A diagnosis, or whether the observation of an objection holds (PLAN.md, "When a defect comes back"), is such a step on any item, also one that is not yours, and its record is the answer. When you hold an open step, close it before you start the diagnosis. Finish that step first: a diagnosis is no reason to hand it in early. Investigate only: read code, logs and the attachments of the issue, run tests or a disposable environment, and try to reproduce. Change nothing. Anything that touches real services, the operator's credentials or the operator's running environment needs the operator's OK, through the orchestrator.
 
 Verify the pinned revision before the read-only check. Record check, evidence, outcome or cause, confidence and limits against each full revision. A failed launch is not success; inability to check uses `bin/factory blocked`. End with `bin/factory done <item> --step reproduction --commit <sha> --file <record>` (commits per repository): closes reproduction only, not the item.
 

@@ -730,4 +730,192 @@ for criterion in R3.AC1 R4.AC2 R4.AC3 R4.AC5 R4.AC6 R4.AC9 R4.AC10 R4.AC11; do
   esac
 done
 
+# --- A defect that comes back, through its round (review-convergence R1-R4) ----------------
+# Two more items of the walk whose second round goes back to their first: one with no
+# specification and one with. The form and the commands are those that the roles show, and
+# the walk has none of its own to fall back on. A list of failures of its own: other features
+# have criteria with the same numbers.
+UNHELD=""
+# holds <criterion> <command ...>: a check of that criterion.
+holds() {
+  local criterion=$1 before=$FAILED; shift
+  "$@"
+  if [ "$FAILED" -gt "$before" ]; then UNHELD="$UNHELD $criterion"; fi
+}
+GOES_BACK=$(grep '^\*\*A finding that goes back to an earlier one\*\*' "$F/roles/reviewer.md")
+STILL_OPEN=$(printf '%s\n' "$GOES_BACK" | grep -o '`still open: [^`]*`' | head -n 1 | tr -d '`')
+# titled <item> <round> <on> <closes> <title>: the round file of the role, with one major so
+# titled, given to the reviewer's command. Its output is in cmd.out.
+titled() {
+  local line
+  round_file "$2" "$3" "$4" all
+  python3 -I - "$SCRATCH/round.json" "$5" <<'PY'
+import json, sys
+path, title = sys.argv[1:]
+with open(path) as f:
+    d = json.load(f)
+d["findings"][0]["title"] = title
+with open(path, "w") as f:
+    json.dump(d, f)
+PY
+  line=$(printf '%s\n' "$READ" | sed "s/<item>/$1/")
+  if [ -z "$line" ]; then echo "the role gives no review submit command" > "$SCRATCH/cmd.out"; return 9; fi
+  eval "as t-reviewer $line"
+}
+# submitted <name> <item> <round> <closes> <title>: the round is taken.
+submitted() {
+  local name=$1; shift
+  if titled "$@"; then pass "$name"; else fail "$name" "$(cat "$SCRATCH/cmd.out")"; fi
+}
+# fix <item> <step>: the implementer commits its work and closes the step.
+fix() {
+  echo "$2 of $1" >> "$WT/README"; tgit -C "$WT" commit -q -a -m "$2 of $1"
+  run "the implementer closes $2 of $1" t-implementer "$(named implementer 'done <item> --step implementation' |
+    sed -e "s/<item>/$1/" -e "s/--step implementation/--step $2/" -e 's/<repo>/lib/' -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/record|")"
+}
+# loops <name> <line> <count>: how often status shows the line, in its text and in its JSON.
+loops() {
+  live_status
+  data
+  expect_eq "$1, in the text" "$(grep -c -F -x "  ! $2" "$SCRATCH/status.out")" "$3"
+  expect_eq "$1, in the JSON" "$(json "d['attention'].count('$2')")" "$3"
+}
+
+# says <name> <line> <clause>: a line of a text of the round has the clause.
+says() {
+  case $2 in
+    *"$3"*) pass "$1" ;;
+    *) fail "$1" "the text does not say: $3" ;;
+  esac
+}
+# stands <name> <item> <step> <holder>: what status says of the item after a hand-off.
+stands() {
+  data
+  expect_eq "$1" "$(json "[[i['step'], i['holder']] for i in d['items'] if i['item'] == '$2']")" "[[\"$3\", \"$4\"]]"
+}
+# diagnosed <item> <agent> <role> <text>: the step reproduction is closed with the command of
+# the agent's role, and the board has its record.
+diagnosed() {
+  local line
+  printf '%s\n' "$4" > "$SCRATCH/diagnosis"
+  line=$(named "$3" 'done <item> --step reproduction' |
+    sed -e "s/<item>/$1/" -e 's/<repo>/lib/' -e "s/<sha>/$(sha)/" -e "s|<record>|$SCRATCH/diagnosis|")
+  run "$2 closes the diagnosis of $1" "$2" "$line"
+  whole "the board of $1 has the diagnosis of $2" "$4" "$F/board/$1-$(basename "$WT").md"
+}
+WHO_MAY=$(grep '^- \*\*Who may diagnose:\*\*' "$F/PLAN.md")
+OBJECTION=$(grep '^  1\. \*\*An objection comes first\.\*\*' "$F/PLAN.md")
+OVER=$(grep '^- \*\*A repeat is over\*\*' "$F/PLAN.md")
+COMES_BACK=$(grep '^- \*\*A defect that comes back\*\*' "$F/roles/orchestrator.md")
+WHO_GIVES=$(grep '^- \*\*Who gives the diagnosis:\*\*' "$F/roles/orchestrator.md")
+# The second reviewer that the hand-offs need: a row made from the one of the first.
+awk -F '\t' -v OFS='\t' '{ print } $1 == "t-reviewer" { $1 = "t-reviewer2"; second = $0 } END { print second }' \
+  "$F/team.tsv" > "$SCRATCH/team.loop" && cp "$SCRATCH/team.loop" "$F/team.tsv"
+if ! "$F/bin/factory" agents add t-reviewer2 > "$SCRATCH/start.out" 2>&1; then
+  fail "bind the second reviewer to Core" "$(cat "$SCRATCH/start.out")"; finish
+fi
+
+item A8 maint-loop maintenance
+hand A8 t-implementer implementation
+fix A8 implementation
+hand A8 t-reviewer review
+submitted "a first round with a major" A8 1 code "" "the total is wrong"
+LOOP='A8: open findings go back to an earlier one: 2.1 (still open: 1.1)'
+holds R2.AC1 loops "a first finding gives no line" "$LOOP" 0
+hand A8 t-implementer fixes
+fix A8 fixes
+hand A8 t-reviewer review
+holds R1.AC3 expect_eq "the reviewer's role shows the form of a defect that is still open" "$STILL_OPEN" "still open: 1.1"
+cp "$F/board/events.jsonl" "$SCRATCH/events.before"
+titled A8 2 code "1.1" "${STILL_OPEN/1.1/9.9} the total is still wrong"
+holds R1.AC3 expect_eq "an id that the item does not have is refused" "$?" "1"
+holds R1.AC3 expect_grep "with what stands in its place" \
+  'findings\[0\]\.title: after "still open:" stands "9\.9", which is not the id of an earlier finding of A8$' "$SCRATCH/cmd.out"
+holds R1.AC3 expect_grep "and the command that shows the item" '^next: factory show A8$' "$SCRATCH/cmd.out"
+holds R1.AC3 expect_eq "and the log is as it was" "$(cmp -s "$F/board/events.jsonl" "$SCRATCH/events.before" && echo same)" "same"
+holds R1.AC3 submitted "with the right id it is accepted" A8 2 code "1.1" "${STILL_OPEN/1.1/1.1} the total is still wrong"
+holds R2.AC1 loops "status names the finding that is still open" "$LOOP" 1
+
+# Somebody who corrected nothing says why before the next correction.
+holds R3.AC3 says "the plan says who may diagnose" "$WHO_MAY" \
+  "an agent that corrected nothing in the chain, unless the latest diagnosis there is a failed one of its own."
+holds R3.AC3 says "and the orchestrator's role whom to ask, one of another item too" "$WHO_GIVES" \
+  "assign that step to another reviewer that may, or else to an implementer that may, also one of another item."
+holds R3.AC3 hand A8 t-reviewer2 reproduction '--text "The chain of 2.1."'
+holds R3.AC3 stands "a second reviewer holds the diagnosis" A8 reproduction t-reviewer2
+holds R3.AC3 diagnosed A8 t-reviewer2 reviewer "The fix assumed one currency; with two the total differs; it does, heron."
+
+# The owner that finds it wrong says so, and somebody else judges the observation.
+holds R3.AC5 says "the plan has the objection first" "$OBJECTION" \
+  "says so with an observation, and corrects nothing on that chain. Another agent that may diagnose says whether the observation holds"
+holds R3.AC5 says "and the orchestrator's role whom it asks then" "$WHO_GIVES" \
+  "When the owner ends as blocked because it finds the diagnosis wrong, assign \`reproduction\` to another reviewer or implementer that may diagnose"
+holds R3.AC5 hand A8 t-implementer fixes
+holds R3.AC5 stands "the implementer holds the fixes" A8 implementation t-implementer
+printf 'With one currency the total differs too.\n' > "$SCRATCH/observation"
+holds R3.AC5 run "the implementer's command says that it finds the diagnosis wrong" t-implementer \
+  "$(named implementer 'blocked <item> --reason "the diagnosis' | sed -e 's/<item>/A8/' -e 's/<id>/2.1/' \
+    -e "s|<your observation>|$SCRATCH/observation|")"
+holds R3.AC5 whole "the board of the item has that" "BLOCKED A8 the diagnosis of 2.1 is wrong" "$F/board/A8-maint-loop.md"
+holds R3.AC5 hand A8 t-reviewer reproduction '--text "Does the observation on 2.1 hold?"'
+holds R3.AC5 stands "another agent says whether it holds" A8 reproduction t-reviewer
+holds R3.AC5 diagnosed A8 t-reviewer reviewer "It does not hold: the one currency case passes, otter."
+holds R3.AC5 hand A8 t-implementer fixes
+holds R3.AC5 stands "the correction is handed out again" A8 implementation t-implementer
+holds R3.AC5 fix A8 fixes
+
+holds R2.AC3 run "the orchestrator's command asks for the merge of it" t-orchestrator \
+  "$(named orchestrator 'merge request' | sed 's/<item>/A8/')"
+data
+holds R2.AC3 expect_eq "the item is ready" "$(json '[i["step"] for i in d["items"] if i["item"] == "A8"]')" '["ready"]'
+holds R2.AC3 loops "and the line stays" "$LOOP" 1
+
+# A repeated major is left only on an answer of the operator.
+holds R4.AC2 says "the plan asks for that answer" "$OVER" \
+  "A blocker or a major is left only on an answer of the operator that names what stays broken"
+holds R4.AC2 says "and the orchestrator's role for the command with it" "$COMES_BACK" "Leave a repeated blocker or major only with"
+printf '%s\n' "$QUESTION_JSON" | sed -e 's/<the question>/leave 2.1, and the total stays wrong for two currencies?/' \
+  -e 's/<…>/so/g' -e 's/<why>/no other fix is left/' -e 's/<even when small>/a wrong total/' -e 's/<who waits>/nobody/' \
+  > "$SCRATCH/loop-question.json"
+holds R4.AC2 run "the orchestrator's command asks what stays broken" t-orchestrator \
+  "$(named orchestrator 'ask --file' | sed -e "s|<question.json>|$SCRATCH/loop-question.json|" -e 's/<id>/A8/')"
+data
+NUMBER=$(json '[q["number"] for q in d["waiting"]["blocking"] if q["item"] == "A8"][0]')
+holds R4.AC2 run "the assistant records the operator's answer" assistant \
+  "answer $NUMBER --text \"leave it, the total stays wrong\" --by operator"
+holds R4.AC2 run "the orchestrator's command leaves the finding with its number" t-orchestrator \
+  "$(named orchestrator 'finding leave' | sed -e 's/<item>/A8/' -e 's/<id>/2.1/' -e 's/<why>/the operator accepts it/' -e "s/<n>/$NUMBER/")"
+holds R4.AC2 expect_eq "the log has the number of the question" "$(python3 -I - "$F/board/events.jsonl" <<'PY'
+import json, sys
+left = [json.loads(line) for line in open(sys.argv[1])]
+print(" ".join(str(e["data"].get("question", "none")) for e in left if e["type"] == "finding.left" and e["item"] == "A8"))
+PY
+)" "$NUMBER"
+holds R4.AC2 loops "and the line of status goes" "$LOOP" 0
+
+# A specification: the implementer, who wrote none of it, says why.
+item A9 feat-loop feature
+hand A9 t-spec requirements
+written feat-loop requirements "The total is in one currency."
+closes A9 requirements "$RISKS"
+hand A9 t-reviewer round0 "$ON_REQUIREMENTS"
+submitted "a round 0 with a major" A9 0 requirements "" "the total has no currency"
+hand A9 t-spec fixes
+written feat-loop requirements "The total is in the currency of the report."
+closes A9 fixes "The finding is corrected."
+hand A9 t-reviewer round0 "$ON_REQUIREMENTS"
+submitted "a second round 0 that goes back to it" A9 0 requirements "0.1" "${STILL_OPEN/1.1/0.1} the total has no currency"
+holds R3.AC3 hand A9 t-implementer reproduction '--text "The chain of 0.2."'
+holds R3.AC3 stands "an implementer that wrote none of it holds the diagnosis" A9 reproduction t-implementer
+holds R3.AC3 diagnosed A9 t-implementer implementer "The fix assumed one report; with two reports the total differs; it does, lynx."
+holds R3.AC3 hand A9 t-spec fixes
+holds R3.AC3 stands "and the correction goes back to the spec agent" A9 spec t-spec
+
+for criterion in R1.AC3 R2.AC1 R2.AC3 R3.AC3 R3.AC5 R4.AC2; do
+  case " $UNHELD " in
+    *" $criterion "*) fail "criterion holds (review-convergence $criterion)" "a check of it failed" ;;
+    *) pass "criterion holds (review-convergence $criterion)" ;;
+  esac
+done
+
 finish
