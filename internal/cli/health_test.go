@@ -54,13 +54,13 @@ func TestHealthR3AC5(t *testing.T) {
 			f.put("wf-spec", "step.done", id, map[string]any{"step": "design"}, "")
 		}
 	}
-	f.clock.Advance(time.Minute)
+	f.clock.Advance(time.Minute) // clock-bound
 	f.ok(pOrch, "merge", "request", "A")
 
 	// waits is the lines on waits without their ages, which only grow.
 	waits := func() []string {
 		t.Helper()
-		f.clock.Advance(time.Minute)
+		f.clock.Advance(time.Minute) // clock-bound
 		var out []string
 		for _, l := range healthLinesOf(f.ok(pOrch, "status").stdout) {
 			if strings.HasPrefix(l, "  waits") {
@@ -181,7 +181,7 @@ func TestHealthWalk(t *testing.T) {
 	// as the text and the page show it.
 	step := func(pane string, args []string, want ...string) {
 		t.Helper()
-		f.clock.Advance(time.Minute)
+		f.clock.Advance(time.Minute) // clock-bound
 		f.ok(pane, args...)
 		text := healthLinesOf(f.ok(pOrch, "status").stdout)
 		if !slices.Equal(text, want) {

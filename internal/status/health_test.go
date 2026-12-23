@@ -832,7 +832,7 @@ func TestHealthNFR1Widths(t *testing.T) {
 	counts := []int{12, 120, 9999, 10000, math.MaxInt}
 	ages := map[string]HealthAge{
 		"23 h 59 min":   {Minutes: 1439},
-		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)},
+		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)}, // clock-bound
 		"time unknown":  {Unknown: true},
 	}
 	// Each set gives a value to the seven counts of an item: alike, and mixed.
@@ -1394,7 +1394,7 @@ func TestHealthR3AC8(t *testing.T) {
 func TestHealthNFR1Waits(t *testing.T) {
 	ages := map[string]HealthAge{
 		"23 h 59 min":   {Minutes: 1439},
-		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)},
+		"106751 d 23 h": {Minutes: int(time.Duration(math.MaxInt64) / time.Minute)}, // clock-bound
 		"time unknown":  {Unknown: true},
 	}
 	for words, age := range ages {
