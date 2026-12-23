@@ -22,6 +22,7 @@ type teamWatch struct {
 	after  func(time.Duration) <-chan time.Time
 	stderr io.Writer
 	state  *WatchState
+	save   func() // writes state to disk
 
 	feed        *herdr.Feed
 	reg         *round.Register
@@ -117,6 +118,13 @@ func (w *teamWatch) reload() {
 			delete(w.state.Agents, name)
 		}
 	}
+	// A keep ends with its launch.
+	for name, launch := range w.state.Kept {
+		if w.reg == nil || w.reg.Members[name].ID != launch {
+			delete(w.state.Kept, name)
+			w.save()
+		}
+	}
 }
 
 // Reconcile on the log tick and immediately before each stall notification.
@@ -178,6 +186,11 @@ func (w *teamWatch) refresh() {
 		if m.Presence == herdr.Unavailable {
 			w.suspended[m.LaunchID] = true
 		}
+		c := view.Condition(name)
+		if c.State == herdr.Kept && !w.suspended[m.LaunchID] {
+			w.keep(name, m, c)
+			continue
+		}
 		if (m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable) && !w.warned[m.LaunchID] {
 			w.warned[m.LaunchID] = true
 			fmt.Fprintf(w.stderr, "factory serve: warning: cannot verify Core worker %s; suspending its watch\n", name)
@@ -186,9 +199,31 @@ func (w *teamWatch) refresh() {
 			w.state.Lose(name)
 			continue
 		}
+		// The keep is over once the record is read again and says so. A
+		// record that cannot be verified says nothing about it.
+		switch c.State {
+		case herdr.Matching, herdr.Ended, herdr.Lost, herdr.Replaced:
+			if _, was := w.state.Kept[name]; was {
+				delete(w.state.Kept, name)
+				w.save()
+			}
+		}
 		w.state.ObserveMember(name, m)
 	}
 	w.published.Store(&publication{view: view.Without(w.suspended), source: w.feed})
+}
+
+// keep drops the measure of a kept worker and warns once for each keep. The
+// release starts a new measure.
+func (w *teamWatch) keep(name string, m herdr.Member, c herdr.Condition) {
+	delete(w.state.Agents, name)
+	if w.state.Kept[name] == m.LaunchID {
+		return
+	}
+	w.state.Kept[name] = m.LaunchID
+	fmt.Fprintf(w.stderr, "factory serve: warning: Core worker %s is kept: %s. %s\n",
+		name, herdr.Cause(name, m.Address, c), herdr.NextStep(name, c, true))
+	w.save()
 }
 
 func (w *teamWatch) stillDue(a Alert) bool {

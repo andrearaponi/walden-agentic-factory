@@ -98,6 +98,9 @@ type WatchState struct {
 	Agents    map[string]*AgentWatch
 	Questions map[int]bool
 	Merges    map[MergeKey]bool
+	// Kept names the launch of each worker whose current keep has been
+	// reported. It outlives a restart, so that the keep is reported once.
+	Kept map[string]string
 	watch.Resume
 }
 
@@ -108,6 +111,7 @@ type watchStateDisk struct {
 	Merges    []MergeKey             `json:"merges"`
 	Resumed   int64                  `json:"resumed"`
 	Floor     time.Time              `json:"floor"`
+	Kept      map[string]string      `json:"kept,omitempty"`
 }
 
 // NewWatchState returns an initialized empty WatchState.
@@ -116,6 +120,7 @@ func NewWatchState() *WatchState {
 		Agents:    make(map[string]*AgentWatch),
 		Questions: make(map[int]bool),
 		Merges:    make(map[MergeKey]bool),
+		Kept:      make(map[string]string),
 	}
 }
 
@@ -186,6 +191,13 @@ func ReadWatchState(raw []byte) (*WatchState, error) {
 		}
 	}
 
+	for name, launch := range disk.Kept {
+		if name == "" || launch == "" {
+			return nil, errors.New("invalid kept entry")
+		}
+		w.Kept[name] = launch
+	}
+
 	for _, q := range disk.Questions {
 		if q <= 0 {
 			return nil, fmt.Errorf("non-positive question number %d", q)
@@ -246,6 +258,7 @@ func MarshalWatchState(w *WatchState) ([]byte, error) {
 		Merges:    merges,
 		Resumed:   w.Resumed,
 		Floor:     w.Floor,
+		Kept:      w.Kept,
 	}
 	data, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
