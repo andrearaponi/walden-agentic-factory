@@ -33,23 +33,26 @@ In this document:
 
 - *event*, *scope*, *round step*, *open step* and its *holder*, and *held round* are those of `event-log`. *Actor*, *cursor*, *new event*, *delivered prompt* and *running wait* are those of `factory-wait`, and *open merge request* is that of `factory-status`. A round is *closed* by an event or by the regular file `state/closed`, as in `slim-board#R3.AC1`;
 - a *result* is a `step.done`, `step.blocked`, `step.paused` or `review.round`;
-- a *move* is something that an actor has to do next. An event asks for it and a later event settles it, whoever wrote them. The table gives every kind. A move that is not settled is *open*;
+- a *move* is something that an actor has to do next, of one of the kinds in the table. An event asks for it and a later event settles it, whoever wrote them. A move that is not settled is *open*. An actor can have more to do than its moves: Out Of Scope names what the table leaves out, and `R4.AC6` makes the command say it;
 - an event was *shown* to an agent when it is not new for that agent: a wait or an inbox of that agent printed it, or a prompt for it was delivered. That does not prove that anyone read it.
 
 | Move | Who has it | Asked by | Settled by the first later |
 | --- | --- | --- | --- |
 | Work on a step | the holder | `item.assigned` | result of that step, or `item.assigned` or `item.dropped` of the same scope |
 | Decide what follows for an item | the orchestrator | a result of the item | result, `item.assigned`, `merge.requested`, `merge.done` or `item.dropped` of the item. For an item with the scope `diagnostic-only`, also a question or a decision about it |
-| Decide what follows for the round | the orchestrator, and also the assistant after a `step.done` of `verify` | a result of a round step | result or `item.assigned` of any round step, or `delivery.merged` |
+| Decide what follows for the round | the assistant | a result of a round step | result or `item.assigned` of the same round step, or `delivery.merged`. For a `step.done`, or a `review.round` with no blocker and no major, also `item.assigned` of another round step |
 | Answer, or bring the answer of the operator | the assistant | `question.asked` | `question.answered` with its number |
-| Merge | the assistant | the first `merge.requested` of an item for a repository | `merge.done` for that repository, or `item.assigned` or `item.dropped` of the item |
+| Merge | the assistant | the first `merge.requested` of an item for a repository since the last event that settled one | `merge.done` for that repository, or `item.assigned` or `item.dropped` of the item |
 
-An open move is a fact and not a fault. The orchestrator can hold back a step on purpose, and the log does not say so.
+An open move is a fact and not a fault. The orchestrator can hold back a step on purpose, and a decision in words can hold back a merge. The command knows neither.
+
+The move after a round step is the assistant's, although the event of `integration` and `test` wakes only the orchestrator. The orchestrator assigns a round step when the assistant asks, and the tester's questions go to the assistant. `integration` and `test` can be open together, so the result of one says nothing about the other. A step that is blocked or paused, or a review with a blocker or a major, still needs its own answer when another round step is assigned.
 
 <!-- assumed: a new command, and no option or mark in `inbox` and `wait`. A trial that marked settled events in their output failed 4 approved tests of factory-wait, which fix that output, and an option of `inbox` failed 2 that fix its help. A new command failed none of the tests of `internal/cli` (source: trials on a scratch clone, 2026-12-23) -->
-<!-- assumed: a command for its caller, and no section of `status`. The answer depends on who asks and on the cursors, while `status` is the same for everyone who reads the round -->
+<!-- assumed: a command for its caller, and no section of `status`, nor a `status --for orchestrator`. `status --for` filters by a name that anyone can give. It does not know who asks, and what was settled before the caller saw it, and the list of hand-offs, depend on the caller and on the cursors. A worker would need a value there too -->
 <!-- assumed: the name `pending`, after the section `== Pending for assistant` (source: factory-status R4.AC9) -->
-<!-- assumed: a diagnostic's result is settled by a question or a decision about it, because the orchestrator reports it once and asks whether to keep it (source: assets/factory/PLAN.md, "Item cycle", step 2) -->
+<!-- assumed: a diagnostic's result is settled by a question or a decision about it, because the orchestrator reports it once and asks whether to keep it (source: assets/factory/PLAN.md, "Item cycle", step 2). An answer that says to drop it is then one of the answers that Out Of Scope names -->
+<!-- assumed: the moves of the round go to the assistant alone (source: the orchestrator's role, "Integration, manual test and final verify"; the tester's role; references/integration-and-delivery.md, sections 3 and 4) -->
 <!-- assumed: no watcher that prompts an agent, although `references/lessons.md` proposes one in its seventh proposal. The operator's direction for this item excludes new live automation -->
 
 ### Impact On Existing Contracts
@@ -59,8 +62,9 @@ The contracts were looked up by output: who learns of an event and when, what an
 | Operation | Existing contract | Proposed effect |
 | --- | --- | --- |
 | Add | `factory-wait#R8` | A second reading beside the inbox. The inbox gives what is new, `pending` gives what is open. |
+| Preserve | `factory-wait#R1.AC6` | `inbox` and `wait` still refuse a damaged cursor. `pending`, which moves no cursor, says that it is damaged and still lists the open moves. |
 | Preserve | `factory-wait#R1`, `factory-wait#R7`, `factory-wait#R8`, `factory-wait#R9`, `slim-board#R1.AC5`, `slim-board#R1.AC6` | Cursors, prompt records, the one wait per actor, and the output of `wait` and `inbox` stay as they are, byte for byte. |
-| Preserve | `factory-wait#R4.AC6`, `factory-wait#R5.AC2`, `factory-wait#R5.AC4`, `factory-serve#R3.AC4`, `factory-serve#R4.AC3` | Reports and alerts keep their limits and still come once. `pending` is how a new session sees what an earlier one was told. |
+| Preserve | `factory-wait#R4.AC6`, `factory-wait#R5.AC2`, `factory-wait#R5.AC4`, `factory-serve#R3.AC4`, `factory-serve#R4.AC3` | Reports and alerts keep their limits and still come once. `pending` does not repeat them, and says so. |
 | Preserve | `factory-status#R4.AC1`, `factory-status#R4.AC7`, `factory-status#R4.AC9`, `factory-status#R4.AC11`, `factory-status#R4.AC13` | `status`, its section `== Pending for assistant` and format 1 stay. For merge requests and blocking questions to the assistant, both commands name the same ones. |
 | Preserve | `factory-commands#R10.AC6`, `factory-commands#R10.AC7`, `factory-herdr-core#R4.AC2`, `factory-herdr-core#R4.AC3` | No new prompt or notification. A prompt without confirmation is not sent again. |
 | Preserve | `factory-commands#R11.AC4`, `factory-commands#R11.AC5` | The help of every role lists the new command by the present rule. |
@@ -74,14 +78,14 @@ The contracts were looked up by output: who learns of an event and when, what an
 #### Acceptance Criteria
 
 1. `R1.AC1` WHEN an actor runs `factory pending`, the system SHALL list every open move of that actor, whatever its cursor holds.
-   - Acceptance check: after the first two cases of the table above, the orchestrator sees the closed step and the assistant sees both questions, although `inbox` says `nothing new`. A worker sees the step that it holds. With no open move the command says so. Each kind of move appears for its actor and for no other.
+   - Acceptance check: after the first two cases of the table above, the orchestrator sees the closed step and the assistant sees both questions, although `inbox` says `nothing new`. A worker sees the step that it holds. With no open move the command says that it found none (`R4.AC6`). Each kind of move appears for its actor and for no other. A `step.blocked` of `test` and a `review.round` of `integration` appear for the assistant and not for the orchestrator.
 2. `R1.AC2` WHEN the event that settles a move is recorded, the system SHALL no longer list that move as open.
-   - Acceptance check: each settling event of the table removes the move that it settles at the next reading, and no other. An assignment of an item cancels its merge requests in both of its repositories. A merge in one repository leaves the request in the other. A note, a read inbox and an answer to another question settle nothing.
-3. `R1.AC3` The system SHALL give for each open move its scope, the number and the local time of the event that asked for it, and its age.
-   - Acceptance check: the step, the question number with its audience and whether it blocks, and the repository with the last requested commit are there where they apply. A repeated merge request keeps the first number and age. The text names `factory show` for reading more.
+   - Acceptance check: each settling event of the table removes the move that it settles at the next reading, and no other. An assignment of an item cancels its merge requests in both of its repositories. A merge in one repository leaves the request in the other. With `integration` and `test` open together, `integration` closes with one blocker and then `test` closes: both results are open. An assignment of `verify` then settles the result of `test` and leaves the blocker, which a new assignment of `integration` settles. A blocked `test` stays open after an assignment of `verify`. `delivery.merged` settles them all. A note, a read inbox and an answer to another question settle nothing.
+3. `R1.AC3` The system SHALL give for each open move its scope, the number and the local time of the event that asked for it, its age, and, when it was asked for before the last resume of the round, its age since that resume.
+   - Acceptance check: the step, the question number with its audience and whether it blocks, and the repository with the last requested commit are there where they apply. A repeated merge request keeps the first number and age, and one made after a reassignment of the item has its own. After a hold and a `resume`, an older move has both ages and one asked for later has one. The text names `factory show` for reading more.
 4. `R1.AC4` WHILE an item has an unanswered blocking question, the system SHALL name that question next to the orchestrator's open move for that item.
    - Acceptance check: a blocked step with a question to the operator is listed with the number of the question and `operator`. After the answer the move is still open and the question is no longer named. A question about another item is not named there.
-5. `R1.AC5` WHEN the caller has events that were not shown to it and whose moves are already settled, the system SHALL list them apart from the open moves, each with the event that settled it.
+5. `R1.AC5` WHEN the caller has new events that asked it for a move that is already settled, the system SHALL list them apart from the open moves, each with the event that settled it.
    - Acceptance check: in the fifth case of the table above, the first agent has no open move, and its old assignment is listed as settled by the later one. With more than five such events, the last five and the number of the others are there. After an `inbox` of the caller this list is empty.
 
 ### R2 Show hand-offs without a sign of arrival
@@ -97,7 +101,7 @@ The contracts were looked up by output: who learns of an event and when, what an
 3. `R2.AC3` WHEN the assistant runs `factory pending`, the system SHALL give the number of events that are new for the orchestrator, with the number and the age of the oldest.
    - Acceptance check: with two steps closed since the orchestrator's last inbox, the assistant sees 2 and the first of them. After an `inbox` of the orchestrator it sees none. An answer whose prompt was delivered does not count.
 4. `R2.AC4` IF the cursor or the prompt record of an agent cannot be read, or its cursor is past the end of the log, THEN the system SHALL say that it is unknown what was shown to that agent.
-   - Acceptance check: with a cursor that is no number, one past the last event, and a prompt record without read permission, the text names the file, and neither a confirmed nor an unconfirmed arrival is claimed for that agent. This holds for the caller's own files in `R1.AC5` too. The open moves are still listed. A file that does not exist means that nothing was shown by it.
+   - Acceptance check: with a cursor that is no number, one past the last event, and a prompt record without read permission, the text names the file, and neither a confirmed nor an unconfirmed arrival is claimed for that agent. This holds for the caller's own files in `R1.AC5` too: the command is not refused, and the open moves are still listed. A file that does not exist means that nothing was shown by it.
 
 ### R3 Come back with or without being woken
 
@@ -106,15 +110,17 @@ The contracts were looked up by output: who learns of an event and when, what an
 #### Acceptance Criteria
 
 1. `R3.AC1` WHEN the assistant or the orchestrator runs `factory pending`, the system SHALL say whether a wait of the caller is running, with its process ID.
-   - Acceptance check: the answer changes when a wait starts, when it ends, and when it is killed with `SIGKILL`. The mark file of a wait that has ended does not count as a running wait. When the state cannot be found out, the text says unknown.
+   - Acceptance check: the answer changes when a wait starts, when it ends, and when it is killed with `SIGKILL`. The mark file of a wait that has ended does not count as a running wait. With no mark file the answer is that no wait runs. When another process holds the lock that the look needs, the text says unknown and the command does not wait for it. The same when the state cannot be found out for another cause.
 2. `R3.AC2` WHEN the assistant runs `factory pending`, the system SHALL say also whether a wait of the orchestrator is running, with its process ID.
    - Acceptance check: with only the orchestrator waiting, the assistant sees one running and none of its own. The orchestrator is not told about the assistant's wait.
 3. `R3.AC3` WHEN the system reports a running wait, the system SHALL say that this does not show that a chat will be woken.
    - Acceptance check: the sixth case of the table above gives that text while the wait without a reader runs. No text of the command says that somebody is watching, or that the chat will be called.
 4. `R3.AC4` The system SHALL document how a supervisor finds out whether its CLI wakes the chat at the end of a background command, and what to do if not.
-   - Acceptance check: the documentation has a trial with a wait of a few seconds that needs no agent and no model beyond the chat itself, and says to read what that wait printed. For a CLI that did not wake the chat, it says to tell the operator so, and to run `factory pending` at the start of each turn. It presents no CLI as able to wake a chat without that trial or a source.
-5. `R3.AC5` The system SHALL document the order for coming back to a round after a lost session or a restart: agents and watcher first, then `factory pending`, then one new wait.
-   - Acceptance check: the skill, the running guide and the orchestrator's role give the same order and keep the present rules on held and closed rounds and on confirmed loss. They say that an old event in the inbox is news and not an order, that a move waiting for a person's answer stays with that person, and that a prompt without confirmation is not sent again. They say what to do when a wait of a lost session is still running: the refusal of the new wait names the command that ends it.
+   - Acceptance check: the documentation has a trial with a wait of a few seconds that needs no agent and no model beyond the chat itself, and says to read what that wait printed. For a CLI that did not wake the chat, it says to tell the operator so, and to run `factory pending` at the start of each turn. Each text that says that a CLI calls its chat again also says what to do when it does not: wait inside the turn, with a short limit, as for the other CLIs. This holds for the two that say it of Claude Code today, the orchestrator's role and the plan template. The running guide gives the CLI version on which it was seen. That observation is one ordinary `factory wait` of a supervisor's own chat: the version, what the wait printed, and that the chat went on without a message from anyone. It is kept with the review of this feature. For a CLI without it, the guide says that waking was not verified.
+5. `R3.AC5` The system SHALL document the order for coming back to a round after a lost session or a restart, for the assistant and for the orchestrator.
+   - The assistant: first the agents and the watcher; then `factory pending`, with `factory status` and the Decisions of `board/STATUS.md` for what it leaves out; then the Resume prompt to the orchestrator; then one new wait.
+   - The orchestrator, when it starts again or gets that prompt: first the plan and the boards; `factory resume` only for a held round, because `factory pending` lists nothing before it; then `factory pending`, with the same two readings; then its hand-offs as its role says; then one new wait.
+   - Acceptance check: the skill, the running guide and the plan template give the assistant's order, and the orchestrator's role gives its own. None gives the orchestrator a command that only the assistant can run, such as `agents up`, `agents add` or `serve`. They keep the present rules on the Resume prompt, on held and closed rounds and on confirmed loss. They say that an old event in the inbox is news and not an order, that a move waiting for a person's answer stays with that person, and that a prompt without confirmation is not sent again. They say what to do when a wait of a lost session is still running: the refusal of the new wait names the command that ends it.
 
 ### R4 Fail without a false "nothing to do"
 
@@ -125,26 +131,28 @@ The contracts were looked up by output: who learns of an event and when, what an
 1. `R4.AC1` IF a complete line of the event log is not valid, or the log cannot be read, THEN the system SHALL refuse `factory pending` and list no move.
    - Acceptance check: the exit status is 1. For an invalid line the message names `factory log verify`, as `inbox` does. A cut last line is skipped. A round without events has no open move and exits 0.
 2. `R4.AC2` WHILE the round is held or closed, the system SHALL say so in `factory pending` and list no move, hand-off or number of new events.
-   - Acceptance check: with one move of each kind, a hold, `round.closed` and a regular file `state/closed` each give that answer, with exit 0 and without the words for an empty list. A round that is both held and closed reads as closed. After `resume` the moves are back, each with its age since it was asked and its age since the resume.
-3. `R4.AC3` IF the caller is one that `factory inbox` refuses, THEN the system SHALL refuse `factory pending` for the same cause.
-   - Acceptance check: a worker of another round, a worker with a stale registration, and a folder without `state/` get exit 1 and a message that names the cause. None of them gets the assistant's moves.
+   - Acceptance check: with one move of each kind, a hold, `round.closed` and a regular file `state/closed` each give that answer, with exit 0 and without the words for an empty list. A round that is both held and closed reads as closed. After `resume` the moves are back, with the ages of `R1.AC3`.
+3. `R4.AC3` IF `factory inbox` refuses the caller for its identity, its registration or its folder, THEN the system SHALL refuse `factory pending` for the same cause.
+   - Acceptance check: a worker of another round, a worker with a stale registration, and a folder without `state/` get exit 1 and a message that names the cause. None of them gets a list, the assistant's included. A worker whose terminal has ended in Core, with its registration unchanged, is refused too, and so is a worker when Core cannot be asked. A damaged cursor of the caller is not such a cause (`R2.AC4`).
 4. `R4.AC4` WHEN `factory pending` runs, the system SHALL change nothing in the round.
    - Acceptance check: after two runs for every role, all files of the round have the same content and modification times and none was added. The fake Core received no input. The next `inbox` prints what it would have printed.
-5. `R4.AC5` WHILE `factory pending` runs, the system SHALL leave a wait of any actor free to start, run and end.
-   - Acceptance check: with a reading stopped at the point where it looks for a running wait, a wait of the same actor starts, returns an event and ends as without it. The same holds in the other order.
+5. `R4.AC5` WHEN a wait starts, prints or ends while `factory pending` looks for a running wait of the same actor, the system SHALL let that wait go on as soon as the look ends, without a refusal and without losing an event.
+   - Acceptance check: a reading is stopped during its look, with the lock that it takes. A wait of the same actor that starts then is not refused. Once the reading goes on, the wait returns the event that was recorded meanwhile, once, and ends as without the reading. A wait that was already running and has an event to print does the same. In the other order, with the lock held by a wait, the reading ends without waiting and says unknown. Waits of other actors are not held back.
+6. `R4.AC6` WHEN `factory pending` gives the open moves of the caller, or finds none, the system SHALL say what that list does not cover and where to read it.
+   - Acceptance check: the text is there with an empty list and with a list of one move, and does not say that there is nothing to do. For every caller it names answers and decisions, with the Decisions of `board/STATUS.md`. For the orchestrator and the assistant it also names the reports about agents, with `factory status`. For the assistant it also names the first round step after the last merge and the close of the round after the delivery. An orchestrator whose lost session was told of a decision gets this text, and so does an assistant when every item is merged and no round step was assigned.
 
 ## Non-Functional Requirements
 
-- `NFR1` **Offline and immediate.** The command reads files of the round only. It starts no process, calls neither Core nor the network, and waits for nothing. Bridges: `R1.AC1`, `R4.AC4`, `R4.AC5`.
-- `NFR2` **Safe to copy.** Text from the log is printed as `inbox` prints it: one line for each event, cut to 200 characters. Bridges: `R1.AC3`.
+- `NFR1` **Immediate, and no other call to Core.** The command makes the same check of its caller as `factory inbox`, with the same limits and the same read-only calls to Core. Apart from that it reads files of the round only. It starts no other process, sends no input, does not use the network, and waits for nothing else. With the fake Core, the calls of a registered worker are `hello` and `terminal.get`, as many as `inbox` makes, and an assistant outside Core makes none. Bridges: `R1.AC1`, `R4.AC3`, `R4.AC4`, `R4.AC5`.
+- `NFR2` **Safe to copy and to show.** Text from the log is printed as `inbox` prints it, one line for each event and cut to 200 characters, with one difference: each control character is replaced by a visible sign. With a decision, a reason and a question that hold an erase-line sequence, a carriage return, a bell and U+009B, the output has no control character but the ends of its own lines. Bridges: `R1.AC3`, `R1.AC5`.
 
 ## Constraints And Dependencies
 
 - `C1` No new event type, event field, stored file, background process, prompt, notification or dependency. Go standard library, on Linux and macOS.
 - `C2` The meaning of an open step, an unanswered question, an open merge request, a new event and a running wait comes from the code that decides it today. This feature adds no second rule for any of them.
-- `C3` `factory-health` (in review) also shows who has the next move, for the whole round and from the log alone. These requirements do not rest on its text. The design starts after its merge, uses its rule where both answer the same question, and says where the answers differ and why.
-- `C4` Existing tests and proofs keep their assertions, expected results and commands. The roles stay within the limits of `tests/lint.sh`.
-- `C5` `CHANGELOG.md` has an entry under Unreleased, and the row on waking in section 11 of `references/lessons.md` names the new command.
+- `C3` `factory-health` (in review) also shows who has the next move, for the whole round and from the log alone. These requirements do not rest on its text, and the table above holds until it is revised. The design starts after the merge of that feature. If the two then give different answers to the same question, the difference comes back to these requirements before the design.
+- `C4` Existing tests and proofs keep their assertions, expected results and commands. The roles stay within the limits of `tests/lint.sh`. A check that needs a second process runs the compiled CLI or a small entrypoint made for tests, never the Go test binary, and ends it within a limit.
+- `C5` The texts that list the reading commands name the new one: in `SKILL.md`, "Wait for what is yours" and the row of `bin/factory`; in `references/running.md`, the paragraphs on `factory wait` and on `status --for assistant`; in section 11 of `references/lessons.md`, the row on waking. The line for `CHANGELOG.md` is kept with the record of this item and written there at the delivery, as `references/integration-and-delivery.md` says.
 
 ## Out Of Scope
 
@@ -153,5 +161,9 @@ The contracts were looked up by output: who learns of an event and when, what an
 - Sections, lines or keys in `status`, the page and `status --json`, and a JSON form of `pending`.
 - A record in the log that a prompt was not confirmed.
 - Whether a wait that is running still has a reader. The factory cannot see it.
+- What an actor has to do for an answer, a decision or a report about an agent that an earlier session was told. None of these has an event that settles it. The Decisions of `board/STATUS.md` hold the answers and the decisions, and `factory status` shows the agents.
+- The first round step after the last merge, and the close of the round after `delivery.merged`. No event asks for them. `factory status` shows that every item is integrated or delivered.
+- Failures that a `step.done` of `test` gives only in its text. The command does not read them, so the assignment of another round step settles that result.
+- A trial in a live chat made for this feature.
 - Items that are still `queued`. The orchestrator takes them from the Queue of the plan.
 - Kept, lost and replaced workers, their warnings and their recovery, which belong to `herdr-observers`.
