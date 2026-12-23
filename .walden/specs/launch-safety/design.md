@@ -37,7 +37,7 @@ One rule decides whether a telemetry choice may be used. It lives in `internal/r
 - `Supported(choice)` is the definition of *Supported choice*.
 - `Exceeds(choice)` compares a choice with the active one. An unreadable active choice is always exceeded. A round that never stored one is never exceeded.
 - `MaySend(choice, export)` is the definition of *Allowed to send*. `export` is true for `telemetry export` and false for `telemetry daemon`, which has no fresh yes.
-- Each refusal is a value with the record that caused it (the Telemetry line, a named line of `factory.env`, the active choice, or its file), and one text. A start, a command, a log and a warning print that text. It gives the form of a yes and its section when the yes is missing or in conflict.
+- Each refusal is a value with the record that caused it (the Telemetry line, a named line of `factory.env`, the active choice, or its file), and one text. A start, a command, a log and a warning print that text. It always gives the form of a yes and its section, also when the record is a line of `factory.env` or the active choice.
 
 `internal/round/planyes.go` reads the plan: the Telemetry line, the section `## Goal`, comments and fences. It has the one function that says whether a line reads as a yes. The rule, `close` and `init` use that same function.
 
@@ -49,11 +49,13 @@ The collector in a `Choice` never has user information or a query. A refusal, a 
 
 | Reader | The round has a stored choice, or lost it | No start stored a choice |
 | --- | --- | --- |
-| Worker's command, any use | The worker's choice while it is supported, else off. Headers, credentials and the other settings come from `factory.env` or the defaults. Off when the launch ID is not registered or a record cannot be read. | As in 0.10.0 |
-| Worker's command, `telemetry export` | The same | As in 0.10.0, and only when `Supported` |
+| Worker's command that records, such as `notify`, `lock` or `telemetry sample` | The worker's choice while it is supported, else off. Headers, credentials and the other settings come from `factory.env` or the defaults. Off when the launch ID is not registered or a record cannot be read. | As in 0.10.0 |
+| Worker's command that sends: `telemetry export`, with or without `--final`, and `telemetry daemon`, with or without `--foreground` | The same | The settings of 0.10.0 when their choice is `Supported`, else off |
 | Service, each export pass | The active choice while it is supported. Its endpoint keeps the credentials of the service's environment when that names the same collector, else those of the recorded line. | Nothing is sent, and the cause names the file: its own start stored a choice, so this one is lost |
 | Send command | Its own settings, and only when `MaySend` | The same |
 | Other commands of the assistant (`telemetry status`, `sample`, `lock`, `notify`) | As in 0.10.0 | As in 0.10.0 |
+
+For a worker's command, off means what it means today: `telemetry export` and `telemetry daemon` exit 0, send nothing and start nothing. A worker's daemon asks again at each pass, so it stops sending when the yes is taken back.
 
 `telemetry.SendSettings(factory, options, sender)` answers for the four ways to send: a command, a daemon pass, a service pass and a worker's command. It returns the settings to send with, or the refusal. The caller puts those settings in `telemetry.Options.Resolved`, and `ExportPass` uses them without a second read. So the choice that was checked is the choice that is sent.
 
@@ -78,48 +80,71 @@ The first store writes the file in a temporary folder beside it, and then rename
 
 This decides one point that the requirements leave to the design. `NFR1` says that a round without a stored choice is no doubt, "because the factory cannot tell" it from one whose stored choice was deleted. With the folder, the factory can tell when only the file is lost. That round had a start, so by the definition of *Active choice* it is not a round without a stored choice: its choice cannot be read. The exception of `NFR1` is left with the case that gives its reason, a round where every trace is gone. No criterion changes, and the factory sends less than under the other reading, never more.
 
-**The limit.** When someone removes the whole folder `state/telemetry-choice`, nothing in the round says that a start ever ran. The round counts as never started, and its yes and its lines decide. A service that runs is the exception: it knows that its start stored a choice, and pauses. `C3` already excludes a person who edits the round's files.
+**The limit.** When someone removes the whole folder `state/telemetry-choice`, nothing in the round says that a start ever stored a choice. `state/terminals.json`, `state/serve.log` and `state/serve.lock` can show that a team or a service ran, but a round of 0.10.0 has them too. The round counts as never started, and its yes and its lines decide. A service that runs is the exception: it knows that its start stored a choice, and pauses. `C3` already excludes a person who edits the round's files.
 
 **The way out of an unreadable choice.** In an open round the refusal of a start says: put the file back, or, when the operator decides the telemetry again, stop the workers and the service, remove the folder and start. The refusal of a send command and the warning of `close` name the file, and do not suggest to remove it. In a closed round no start can store another choice, so only a fresh yes lets an export send.
 
 ### The start gate
 
-`internal/cli/start_gate.go` is the check of `agents up`, `agents add` and `serve`. The checks run in this order, and a refusal ends the command before the next one:
+`internal/cli/start_gate.go` is the check of `agents up`, `agents add` and `serve`. The checks run in this order, and a refusal ends the command before the next one. They store nothing: the choice is stored later, by the last step of the start (The last step).
 
 1. **The round is open.** `state/closed` or a folded `round.closed` event refuses, and names which one. This runs before any contact with Core. The test for a closed round moves from `internal/status` to `internal/round`, and both use it.
 2. **The caller is the assistant,** for a live `up` or `add`. `internal/agents` already identifies the caller on its control connection and drops the answer. It now passes it to the gate, so there is no second call to Core. The previews skip this check.
 3. **The choice is supported.** This covers `R3.AC1`, `R3.AC2` and `R3.AC6`.
-4. **The choice agrees with the round,** under the start lock below. A choice other than the active one is refused while the service runs or a registered worker is not confirmed absent. A running service without a stored choice is refused as `R4.AC7` says. Otherwise the choice is stored.
+4. **The choice agrees with the round.** A choice other than the active one is refused while the service runs or a registered worker is not confirmed absent. A running service without a stored choice is refused as `R4.AC7` says. This first look takes no lock. It lets a start refuse before it does anything, and the last step looks again under the start lock.
 
-`internal/agents` gets the gate through `Options`, and the commands set it. The internal start function keeps working in a closed round without it, as the approved proof of `factory-herdr-core#R6.AC5` needs.
+`internal/agents` gets the gate through `Options`, and the two commands, its only callers in the product, set it. The internal start function keeps working in a closed round without it, as the approved proof of `factory-herdr-core#R6.AC5` needs.
 
-A registered worker is confirmed absent only when its presence is `Absent` or `Finished`. `up` and `add` take it from the view that they already have. `serve` reads Core only when it must know: a choice other than the stored one, or no stored choice with telemetry on, and in both cases only when the round has registrations. A `serve` with telemetry off or with the active choice makes no new call to Core.
+A registered worker is confirmed absent only when its presence is `Absent` or `Finished`. `up` and `add` take it from the view that they already have. `serve` reads Core only when it must know: a choice other than the stored one, or no stored choice with telemetry on, and in both cases only when the round has registrations. A `serve` with the active choice, or with telemetry off in a round without a stored choice, makes no new call to Core.
 
 A preview runs checks 1 and 3, and compares the choices without the lock. It writes nothing.
+
+### The last step
+
+The *Active choice* is the choice of the last *permitted* start. So the store comes after every refusal of the start and before its first process. Under the start lock, the last step makes check 4 again on what it reads there, runs the refusals that the command has left, and stores the choice when it is not already the active one.
+
+| Start | Refusals that it has left | The store comes just before |
+| --- | --- | --- |
+| `up`, `add` | None. The static checks, the names on Core and the free launch label come earlier | The first launch is registered in `state/terminals.json`. Check 4 uses the workers that the command already saw: the launch lock keeps their registrations as they are |
+| `serve --detach` | A service that runs, a round that is closed, a telemetry daemon that runs while this start has telemetry on (`factory-serve#R1.AC10`), a log that cannot be opened, a program that is not found | The service process is created |
+| `serve` in the foreground, also as the child of `--detach` | `state/serve.lock` is taken, a round that is closed, the same telemetry daemon | The loops of the service start |
+
+- A refusal on this list leaves the stored choice as it was, whether the start would widen it or narrow it.
+- With telemetry off on both sides and no stored choice, `serve --detach` finds the service that runs, stores its choice and prints `serve: already running`, as `R4.AC7` asks.
+- The look at `state/telemetry/daemon.lock` takes that lock for a moment, so two starts that look together can each take the other for a daemon. The look is repeated a few times before it counts, as the foreground service already does today.
+- The step creates `state/` when it is not there, as the first registration does now.
+- `internal/agents` makes this step itself. When no gate was given, as in tests that call `agents.Up` directly, it makes no check and stores its choice only in a round that has none. So it never replaces a choice, and an unreadable one still stops it. A stored choice is not a yes: without a supported choice nothing is sent under it.
+
+The store can still be followed by a failure that is not a refusal: the registration cannot be written, Core rejects the first launch, or the service process ends at once. A telemetry daemon started by hand, or a `close`, can also come between the store of `serve --detach` and the locks of its child. The choice stays then, because a permitted start stored it. With nothing live, the next start can replace it.
 
 ### Two starts at once
 
 The launch lock covers `up` and `add`, but not `serve`. `serve` cannot take it: it must keep working while a team starts, which can take minutes. The start lock is an advisory lock on the folder `state/`, so it needs no new file. The kernel releases it when the process ends.
 
-- A start takes the lock *shared* and reads the stored choice. If the choice is its own, it goes on and keeps the lock.
-- Otherwise it tries the lock *exclusive*, without waiting. If another start holds the lock, it waits for a shared lock and reads again: it goes on when the choice is now its own, and refuses when it is not.
-- With the exclusive lock it makes check 4, stores its choice, and changes the lock to shared. That change is not atomic, so it reads the choice once more and refuses if it is no longer its own.
-- `up` and `add` release the lock after the last launch, when the workers are registered. `serve` releases it when its process holds `state/serve.lock`. From then on the workers and the service themselves refuse another choice.
+1. A start takes the lock *shared*, without waiting, and reads the stored choice. If that is its own, it runs its last refusals, goes on and keeps the lock.
+2. Otherwise it drops the shared lock, and then tries the lock *exclusive*, without waiting. It never asks for the exclusive lock while it holds the shared one: two starts that did so would each wait for the other.
+3. When either lock is taken by another start, it holds nothing, waits a moment and begins again from the reading. After 15 seconds, on the clock that the command receives, it refuses and says that another start of the round is running. That is longer than the 10 seconds that a start may wait for Core under this lock.
+4. With the exclusive lock it makes the last step: it reads the stored choice, the service and the workers again, and stores.
+5. Then it changes the lock to shared. That change is not atomic, on Linux as on macOS, so it reads the choice once more before its first registration or process, and refuses if another start has replaced it.
 
-The order is always launch lock, then start lock, then service lock. The only wait is for a start that is deciding, and its call to Core has a deadline.
+So two starts with the same choice both go on. Of two starts with different choices, one goes on. The other finds a worker or a service under the first choice, or a lock that stays taken, and creates no process.
 
-`serve` looks for `state/closed` again once it holds `state/serve.lock`, and leaves with exit 1 if the file is there. `close` writes that file before it looks for a service. So either `close` finds the service and stops it, or the service finds the file and ends.
+`up` and `add` release the lock after the last launch, when the workers are registered. `serve --detach` releases it when its child is ready, and the child takes it shared beside its parent. A service releases it when it holds `state/serve.lock` and has stored its choice. From then on the workers and the service themselves refuse another choice.
+
+The order is always launch lock, then start lock, then service lock.
+
+`serve` looks for `state/closed` again once it holds `state/serve.lock`, before it stores its choice, and leaves with exit 1 if the file is there. `close` writes that file before it looks for a service. So either `close` finds the service and stops it, or the service finds the file and ends.
 
 ### Close
 
 `close` writes the answers at the close, `state/telemetry-answers.json`, just before `state/closed`. The file has a version, the list of collectors and capture modes, or a mark that the plan could not tell. It is written and read like the stored choice. In a round that is already closed, `close` leaves it alone. When it cannot write the new record it removes the old one, and a missing record makes no yes fresh. An old record can stay only when `state/` cannot be changed, and then `state/closed` cannot be written either.
 
-For the final export, `closeTelemetry` in `internal/closing/telemetry.go` calls `MaySend` with the choice of its environment. On a refusal it prints one warning and does not run the export. Otherwise it runs the round's program as today, and that program asks the same rule again.
+For the final export, `closeTelemetry` in `internal/closing/telemetry.go` calls `SendSettings` for the same sender as the program that it is about to run. Without a launch ID in its environment that is a send command, and `MaySend` judges the choice of that environment. With one it is a worker's command, with the worker's choice. That is never refused: the export runs, and sends what `R2` allows. On a refusal `close` prints one warning and does not run the export. Otherwise it runs the round's program as today, and that program asks the same rule again.
 
 The warning ends with a command only when the rule has already accepted that command:
 
 1. It takes the records as they are and an environment without telemetry settings. If `MaySend` accepts a choice that is on, the command is the plain one. If not, it tries again with `FACTORY_OTEL_CAPTURE=metadata`, and adds that setting to the command only then.
-2. If neither is accepted, it does the same on a copy of the records in memory. The copy has the yes to the choice of this `close`, and the lines of `factory.env` that are missing or in conflict. If the rule accepts, the warning lists exactly what the copy added, says that the answer is the operator's, and gives the command last.
+2. If neither is accepted, it does the same on a copy of the records in memory. In the copy one line with the yes to the choice of this `close`, under `## Goal`, replaces every line of the plan that begins with the Telemetry label, commented ones included. The copy also has the lines of `factory.env` that are missing or in conflict. If the rule accepts, the warning lists exactly what the copy changed, says that the answer is the operator's, and gives the command last. When the plan has another line with that label, the warning asks to leave only the one that it shows, because two such lines do not count.
 3. If the rule still refuses, the warning gives the choice under which the round ran, and names no command.
 
 The command starts with `env -u` for each telemetry setting that this shell has, headers included. So it can be typed in the same shell, and a header of another collector does not go to the collector of the round. It never sets the endpoint and never sets `OTEL_SDK_DISABLED`. The endpoint and its credentials come from the recorded line, and the warning prints only the collector. A `close` whose own shell turns telemetry off skips in silence, as today, and is offered nothing.
@@ -163,7 +188,8 @@ A live start does not print these lines: `R2.AC4` asks for them in the preview o
 | --- | --- | --- |
 | Where the rule lives | One pure function over the records | A check in each command. The requirements went through several reviews because two such checks differed. A pure function also lets `close` test the advice that it prints |
 | How a lost choice is seen | A folder made by the first store, with the file inside | A second file as a mark: a crash between two writes leaves a mark without a choice, or a choice without a mark. A field in `state/terminals.json`: version 0.10.0 refuses unknown fields there. A copy of the choice: it needs a rule for two copies that differ |
-| How two starts are ordered | A shared and exclusive lock on `state/` | The launch lock for `serve` too: `serve --detach` would fail while a team starts. A check without a lock: `up` stores its choice before its first worker is registered, and a `serve` in between would replace it |
+| How two starts are ordered | A shared and exclusive lock on `state/`, never held shared while the exclusive one is asked for | The change from shared to exclusive in place: two starts that have both read can refuse each other, and no choice is left. One exclusive lock for the whole start: `serve` with the same choice would wait while a team starts. The launch lock for `serve` too: `serve --detach` would fail while a team starts. A check without a lock: `up` stores its choice before its first worker is registered, and a `serve` in between would replace it |
+| Where the choice is stored | At the last step of each start, after its last refusal | At the end of the gate: a start that is then refused, for a telemetry daemon or for a name that is taken, has already replaced the choice |
 | How a worker learns the choice | It reads the stored one through its launch ID | Settings in the launch request: Claude Code removes `OTEL_*` from its commands, and the request must not change (`C2`) |
 | How the service is told apart | A field that the command `serve` sets | An environment variable: `C1` allows none, and a child process would inherit it |
 | The command in the warning | `env -u` with the names of the settings | "Run it from a clean shell" leaves the reader to find out which settings to remove. Setting the endpoint in the command loses the recorded credentials, and the collector rejects the export |
@@ -184,14 +210,16 @@ A live start does not print these lines: `R2.AC4` asks for them in the preview o
 | The file of the active choice is lost, cut short or damaged | Nothing is sent, and a start refuses with the way out. The round's own work goes on |
 | The whole folder of the choice is removed | The round counts as never started. Its yes and its lines decide. This is the limit of the detection |
 | The process dies while it stores a choice | The old state or the new one stays. A temporary folder or file can stay in `state/`. No reader opens it |
-| `up` stores its choice and then no worker starts | The choice stays active. With nothing live, the next start can replace it |
+| `up` stores its choice, and then Core rejects the first launch or the registration cannot be written | The choice stays active, because the start was permitted. With nothing live, the next start can replace it |
+| A telemetry daemon started by hand, or a `close`, comes between the store of `serve --detach` and the locks of its child | The child refuses and no service stays. The choice stays, as above |
+| A team takes minutes to start, and another start with another choice comes | It refuses at once when it sees a registered worker, else after 15 seconds. The same choice goes on without waiting |
 | Core does not answer when `serve` must know about workers | They count as not confirmed absent. Another choice is refused. Without a stored choice the start goes on with the warning of `R4.AC5` |
 | A record changes during an export | That pass finishes with the settings that were checked. The next pass asks again |
 | The token of the collector is only in the shell of `close` | The command of the warning removes it, and the collector can reject the export with an error. The records stay. This is the price of not sending a header to the wrong collector. The running guide says to record credentials in `factory.env` |
 | A custom template has an address in its placeholder | The untouched line still reads as off. At the close it holds an address and is not a yes, so no later yes is fresh. `init` never copies such a line in place of a yes |
 | A yes stood in the plan, and the round ran with less | After `close` the same yes stays refused, and so it does when the plan was missing or damaged at the close. The preview shows this before the start. A start with the full choice before the close sends everything |
 | The event log cannot be read at a start | `state/closed` alone decides, as in the status today. No telemetry depends on it |
-| A stray launch ID of another round in the assistant's shell | In a round with a stored choice, its commands run with telemetry off, and the preview names the launch ID |
+| A stray launch ID of another round in the assistant's shell | In a round with a stored choice, its commands run with telemetry off, and `telemetry status` names the launch ID. A live start and an online preview already stop with `cannot verify Core caller identity`, before they print a choice |
 
 Rejected changes from the testability review:
 
@@ -210,14 +238,21 @@ On a private prototype, with one built binary, one round and loopback collectors
 - **The command of a warning.** The recorded endpoint had a user and a password, and the shell named another collector with a header. The command with `env -u` and `FACTORY_OTEL_CAPTURE=metadata` was accepted by the collector of the round. The other collector received nothing, and the password was not in the warning.
 - **The lock.** On macOS, a folder takes two shared locks together, refuses an exclusive one meanwhile, and changes from exclusive to shared.
 
-Not tried yet: the gate with live workers, two starts at once, the preview, the lock on Linux, and the final form of the warnings. The proofs below cover them.
+- **Two starts at once.** With the last step and the lock as written here: 320 pairs of `serve --detach` started together, half with different choices and half with the same one, and 64 pairs held together between the reading and the exclusive lock. No pair ended wrong. A copy that keeps the shared lock while it asks for the exclusive one failed in 4 of the 320 and in 35 of the 64. So the held pairs show the defect, and the free ones can miss it.
+- **A refused start.** With a telemetry daemon started by hand, `serve --detach` and `serve` exited 1 and left the stored choice as it was: from `metadata` to `full`, from `full` to `metadata`, and with none stored. The same held for a choice that could not be saved.
+- **The two tests that need more than one line** (Existing proofs) passed with the set-up described there. So did the other tests of `internal/cli`, `internal/agents`, `internal/serve`, `internal/closing`, `internal/setup`, `internal/status`, `internal/round` and `internal/telemetry`, with the last step in place and no edit beyond the tables of `C4`. They ran with a launch ID in the environment, on macOS.
+
+Not tried yet: `up` against `serve --detach` as two commands, the gate with live workers on a real Core, the preview, the lock on Linux, and the final form of the warnings. The proofs below cover them.
 
 ### How the proofs run
 
 - **Rule and parser.** Tests in `internal/round` with expected values written by hand.
 - **Commands with Core.** The fake Core of `internal/herdr/herdrtest` and the clocks that the commands already receive.
 - **A worker's environment.** The compiled binary runs twice for each case: with the variables of the server, and with every `OTEL_*` name removed.
-- **Orders.** The gate gets one hook for tests, called after it checks the closed round, after it stores, and after the service lock. A test stops one command there and runs the other. Nothing sleeps to get an order.
+- **Orders.** The gate gets one hook for tests, called at four points: after it checks the closed round, between the reading of the stored choice and the exclusive lock, after it stores, and after the service lock. A test stops one command there and runs the other. Nothing sleeps to get an order. At the second point two starts are held together and released together, once with different choices and once with the same one. A copy of the source that keeps its shared lock there must fail this proof.
+- **Passes of a loop.** A pass with no new record makes no request, so requests at the collector do not count the passes. The check of a paused service or daemon keeps new records coming, with a short `--sample-interval`. It waits for the line that names the cause, then for the spool to grow over several export intervals, and expects no request in that time. After the undo it expects the requests again.
+- **Values of 0.10.0.** No test runs that version, except the manual check of `R4.AC7`. What it printed or wrote was recorded once from its binary and stands in the tests as data, with the way it was recorded.
+- **A launch ID in the shell that runs the tests.** It changes the settings that a command reads. Each new test sets or removes it itself.
 - **A collector off the machine.** Only in process, with a transport that cannot connect and counts each attempt, and a stub in place of the service process. The built binary never gets such an address.
 - **Disk.** One binary for each variant of the source, linked into the rounds. At most eight rounds exist at a time. A case puts back the files that `init` wrote and empties `state/`, and does not install a round again. The campaign removes its rounds when it ends and keeps its results. Estimated peak: 200 MB, with two variants and eight rounds.
 
@@ -232,15 +267,24 @@ The check of `R4.AC6` uses these finite sets. The expected letter of each combin
 | Lines of `factory.env` | none; the collector; the collector and `metadata`; the collector and `full`; another collector and `full`; the collector, `full` and `OTEL_SDK_DISABLED="true"` |
 | Shell | no setting; the collector and `full`; `metadata` only; another collector and `full`; the collector, `full` and `OTEL_SDK_DISABLED=false`; an empty endpoint |
 
-A first `close` has 6 x 6 x 6 x 6 = 1,296 combinations. A second one has 6 x 6 x 6 = 216: the active choice, the plan now and the plan at the first close, with the collector and `full` recorded and no setting in the shell. Each one runs `close`, then `telemetry export --final` from the same shell. Where the warning names a command, the check does what the warning asks, types that command as printed, and expects requests. The prototype ran 4,536 such pairs in 277 seconds with eight processes, so this check should take about two minutes.
+A first `close` has 6 x 6 x 6 x 6 = 1,296 combinations. A second one has 6 x 6 x 6 = 216: the active choice, the plan now and the plan at the first close, with the collector and `full` recorded and no setting in the shell. Each one runs `close`, then `telemetry export --final` from the same shell. Where the warning names a command, the check does what the warning asks, types that command as printed, and expects requests. The prototype ran 4,536 such pairs in 277 seconds with eight processes, so this check should take one to two minutes here. A run with one round for each process, put back between the combinations, took 0.11 seconds of one process for each. A slow runner can take six times as long, and `go test` gives each package ten minutes. So the check has a test package of its own, apart from `internal/cli`, and starts one process for each processor, eight at most. The implementer measures it, and splits the first closes from the second ones when a run at six times its length would pass eight minutes.
 
 Named cases add what the sets do not hold: the untouched line and the word `off` at the first close, each followed by a late yes; a recorded endpoint with a user and a password; a header of another collector in the shell; a lost choice; a fresh yes whose first export fails and whose second one sends; a yes whose lines were forgotten; a launch ID in the environment of `close`.
 
-The negative control builds a second binary, where `close` has one more condition of its own, and expects the check to report differences.
+The negative control builds a second binary, where `close` has one more condition of its own, and expects the check to report differences. It stops at the first difference of each kind of close.
 
 ### Existing proofs
 
-The 157 Go tests and the shell check in the tables of `C4` get their synthetic yes from one helper in `internal/telemetry/telemetrytest`. Only set-up lines are added. The two tests that would pass for the wrong reason, `TestSessions_R11_AC6` and `TestTelemetryDaemon_R20_AC9`, are also run to see their original cause. The thirteen features of `C4` are verified again. Their packages run with and without a launch ID in the environment. If another test fails, the implementer stops and reports it before editing it.
+The 157 Go tests and the shell check in the tables of `C4` get their synthetic yes as `C4` allows. The Go tests share one helper in `internal/telemetry/telemetrytest`. The shell check writes the same lines in its own set-up. Only set-up lines are added.
+
+Two of the 157 meet the gate after they have started a worker, and need this:
+
+- `TestCoreCloseOnlyStopsWatcher`, enabled: `agents add` runs before the test writes its endpoint, so the active choice would be off when the service starts. The set-up adds the yes and its endpoint line, for a loopback collector of its own, before `agents add`. It adds the same endpoint line again after the line that the test writes, because the last line counts. No line of the test is moved or removed.
+- `TestCoreUpServeHandoff`, enabled: it calls `agents.Up` without a gate, and then starts the service. The yes alone is enough, because the start itself stores its choice at the last step.
+
+Neither needs another kind of edit. If one did, the operator would have to allow it first.
+
+ The two tests that would pass for the wrong reason, `TestSessions_R11_AC6` and `TestTelemetryDaemon_R20_AC9`, are also run to see their original cause. The thirteen features of `C4` are verified again. Their packages run with and without a launch ID in the environment. If another test fails, the implementer stops and reports it before editing it.
 
 ### Testability Matrix
 
@@ -262,8 +306,8 @@ Mode: review of the drafted design. Footprint: `internal/round` (`round.go`, `te
 | `R2.AC5` | Markers in headers and endpoint | Files, output, logs, launch request | Invariant: no marker | property | checkpoint | none |
 | `R2.AC6` | A server environment with markers; a collector that wants a token | Requests, spool, exit | Stated | contract | checkpoint | none |
 | `R2.AC7` | Damaged records, an unknown launch ID | Exit, requests, status text | Stated | example | checkpoint | none |
-| `R2.AC8` | A round never started | Requests | Stated | example | checkpoint | none |
-| `R2.AC9` | The same round | `telemetry status`, spool | Version 0.10.0 | differential | checkpoint | none |
+| `R2.AC8` | A round never started: a worker's `telemetry export` and `telemetry daemon`, each with and without the yes | Exit, requests, processes | Stated | example | checkpoint | none |
+| `R2.AC9` | The same round | `telemetry status`, spool | Recorded values of 0.10.0 | differential | checkpoint | none |
 | `R3.AC1` | Records in conflict, both orders of the lines | Exit, setting named, no effect | Stated | example | inner loop | none |
 | `R3.AC2` | Each missing line | Exit, line named | Stated | example | inner loop | none |
 | `R3.AC3` | Each edit and its undo under a running service | Requests for each pass, `serve.log` | Stated | example | checkpoint | G3 |
@@ -274,11 +318,11 @@ Mode: review of the drafted design. Footprint: `internal/round` (`round.go`, `te
 | `R3.AC9` | The stored choice lost, damaged, a folder | Requests for each pass, `serve.log` | Stated | example | checkpoint | G3, G6 |
 | `R3.AC10` | Each record state, four commands | Exit, line, requests, spool bytes | Stated | example | checkpoint | G4, G6 |
 | `R3.AC11` | Each edit and its undo under a daemon | Requests for each pass, `daemon.log`, spool | Stated | example | checkpoint | G3, G6 |
-| `R3.AC12` | `init` over each source of a yes | Bytes of the plan, standard error, requests | Version 0.10.0 for the other lines | differential | checkpoint | none |
+| `R3.AC12` | `init` over each source of a yes | Bytes of the plan, standard error, requests | Recorded values of 0.10.0 for the other lines | differential | checkpoint | none |
 | `R3.AC13` | The source, and copies with a caller added | Places found by the test | A list written in the test | property | inner loop | G7 |
 | `R4.AC1` | `up` and `add` with another choice, both directions | Exit, text, files, launches | Stated | example | inner loop | none |
-| `R4.AC2` | `serve` with another choice, stopped and running | Exit, processes, requests | Stated | example | checkpoint | none |
-| `R4.AC3` | A stop, then another choice; two starts that overlap | Active choice, launches, processes | Stated | example | checkpoint | G2 |
+| `R4.AC2` | `serve` with another choice, stopped and running; a start refused for a telemetry daemon, wider and narrower, detached and in the foreground | Exit, processes, requests, bytes of the stored choice | Stated | example | checkpoint | none |
+| `R4.AC3` | A stop, then another choice; two starts that overlap, also held together before the exclusive lock, with different choices and with the same one | Active choice, launches, processes | Stated | example | checkpoint | G2 |
 | `R4.AC4` | A damaged file, no permission, a failed write | Exit, file named, no process | Stated | example | inner loop | G6 |
 | `R4.AC5` | Registrations of 0.10.0 | Exit, one warning, stored choice | A recorded file of 0.10.0 | example | checkpoint | none |
 | `R4.AC6` | The sets above, `close` and then the command | Two exits, warning, requests, spool | Text written in the check, and the second run | differential | checkpoint | G8 |
@@ -289,8 +333,8 @@ Mode: review of the drafted design. Footprint: `internal/round` (`round.go`, `te
 Gaps, each with its smallest change:
 
 - G1, `R1.AC1`, observability: `connect` drops the identity that it checks, so a test sees no reason. Change: pass it to the gate (`internal/agents/core_plan.go#connect`). Accepted.
-- G2, `R1.AC3`, `R1.AC4`, `R4.AC3`, controllability: the order of two commands. Change: one hook of the gate, empty in the product (How the proofs run). For `add` against `close` the fake Core can already hold the first call. Accepted.
-- G3, `R3.AC3`, `R3.AC9`, `R3.AC11`, controllability: the moment of a pass. `lifecycle.LoopOptions` already takes the clock and `OnTick`, so the inner cases need no change. The compiled service runs with a short `--interval`, and the check counts complete passes at the collector. Accepted, no design change.
+- G2, `R1.AC3`, `R1.AC4`, `R4.AC3`, controllability: the order of two commands. Change: one hook of the gate with four points, empty in the product (How the proofs run). For `add` against `close` the fake Core can already hold the first call. Accepted.
+- G3, `R3.AC3`, `R3.AC9`, `R3.AC11`, controllability: the moment of a pass. `lifecycle.LoopOptions` already takes the clock and `OnTick`, so the inner cases need no change. The compiled service runs with a short `--interval` and a short `--sample-interval`, and the check follows the log and the spool as How the proofs run says. Accepted, no design change.
 - G4, `R3.AC6`, `R3.AC10`, cost: more than a hundred cases with a process each. Change: the parser and the rule are pure and are tested in process. The binary runs the listed cases in one round for each lane (The records and the rule). Accepted.
 - G5, `R3.AC7`, observability: a collector off the machine must not be reached even when the check fails. `telemetry.Options.HTTPClient` and `agents.Options.StartServe` already exist. What stays unseen is a real send off the machine, and the evidence says so. Accepted, no design change.
 - G6, `R3.AC9`, `R3.AC10`, `R3.AC11`, `R4.AC4`, observability: with a single file, a lost choice looks like a round never started. Change: the folder of the stored choice (The stored choice). Accepted.
@@ -303,11 +347,11 @@ Gaps, each with its smallest change:
 
 | Requirement | Covered By |
 | --- | --- |
-| `R1` | The start gate, checks 1 and 2, and the second look of `serve`. Tests with the fake Core and both orders. |
+| `R1` | The start gate, checks 1 and 2, and the second look of `serve` in its last step. Tests with the fake Core and both orders. |
 | `R2` | Who reads which settings, the stored choice and the preview. The compiled command in the environments of pi and of Claude Code. |
 | `R3` | The rule, `SendSettings`, the pause of the loops, `init` and the source test. Tests of the rule, and the binary against loopback collectors. |
-| `R4` | Two starts at once, the stored choice and Close. The states around the close and their negative control. |
+| `R4` | The last step, two starts at once, the stored choice and Close. The states around the close and their negative control. |
 | `R5` | Documents and templates. Tests of the text, and a round that follows the templates. |
 | `NFR1` | One rule for every way to send, a stored choice whose loss is seen, and records that can only take away. The source test and the cases with a lost or damaged record. |
-| `NFR2` | One text for each refusal, with the way to go on. A refusal comes before any write. Tests compare the files before and after. |
+| `NFR2` | One text for each refusal, with the way to go on. A refusal comes before the choice is stored, before a worker is registered and before a process is created (The last step). Tests compare the files before and after, the stored choice included. |
 | `NFR3` | How the proofs run: fake Core, loopback, two environments, a transport that cannot connect, controlled orders and a bound on disk. |
