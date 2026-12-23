@@ -71,6 +71,12 @@ func Removed(name, address string) string {
 	return fmt.Sprintf("If Core brings the terminal %s of %s back, `bin/factory agents commands %s --old %s` prepares the commands that look at it and end it.", address, name, name, address)
 }
 
+// AfterRelease follows a prompt that was withheld from a ready kept worker.
+// command sends it, is quoted for a shell and comes last, to be copied as it is.
+func AfterRelease(command string) string {
+	return "After the release, look at the step on the board and at `bin/factory agents list`, then run this once: " + command
+}
+
 // ownStep is what a worker reads when its own command is refused.
 func ownStep(name string, c Condition, ready bool) string {
 	switch c.State {

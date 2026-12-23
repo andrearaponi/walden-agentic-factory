@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T02:03:01Z
-last_modified: 2026-12-23T02:47:04Z
+last_modified: 2026-12-23T02:49:54Z
 approved_fingerprint: sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865
 source_design_approved_at: 2026-12-22T23:51:24Z
 source_design_fingerprint: sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90
@@ -114,7 +114,7 @@ A step without `covers` is a regression check that already passes. In each task 
       expect_output: "--- PASS: TestObserversClose ("
       covers: ["R1.AC13", "R1.AC15", "R1.AC19"]
 
-- [ ] 7. Say that nothing was sent when a prompt is withheld
+- [x] 7. Say that nothing was sent when a prompt is withheld
   - Requirements: `R1.AC4`, `R1.AC5`, `R1.AC9`, `R1.AC15`, `R1.AC19`
   - Design: Architecture (Team commands), Verification Plan (`V2`)
   - Notes: In `internal/cli/prompt.go`, `deliver` tells an `OwnershipError` from a lost reply. Run `assign` to a worker, and `answer` and `approve` to the orchestrator, for a kept, replaced, lost and unverified recipient. The event is recorded, the exit is 0, Core gets no input, and the warning says that nothing was sent, with the cause and the next step. It has none of the words that suggest an arrival. Only a ready kept recipient also gets one `agents send` command. Take that command from the warning as printed, release the worker, and run it through a shell: exactly one prompt reaches the worker, and the event is in its inbox. An item name and a text with quotes survive the shell. An incomplete kept launch gets `agents remove` and `agents add` instead, and no command to send. The control is a lost reply: the present warning, word for word, and no `agents send` command. A recipient whose wait is running gets no prompt and no warning, as today.
