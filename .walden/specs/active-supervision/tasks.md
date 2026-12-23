@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T14:51:35Z
-last_modified: 2026-12-23T14:51:35Z
+last_modified: 2026-12-23T15:04:01Z
 approved_fingerprint: sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509
 source_design_approved_at: 2026-12-23T14:25:26Z
 source_design_fingerprint: sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58
@@ -49,7 +49,7 @@ The approved design holds the table of moves, the look at a wait, the text of th
 
 **For the code review.** No proof reads whether the words are clear to a person. The review reads the output once for each role, and the changed texts, and tries the mutations that each task names.
 
-- [ ] 1. Show each caller its open moves
+- [x] 1. Show each caller its open moves
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC6`, `C1`, `C2`, `C3`, `C4`
   - Design: The moves, The text, Beside Health, Verification Plan
   - First, in a commit of its own, move the test for a closed round to `internal/round` as `Closed`, unchanged. Then add `internal/wait/moves.go`, the ID and the severity of findings in `internal/wait/events.go`, and `internal/cli/pending.go`, registered next to `inbox`, with the checks of `inbox`, the open moves and "Not in this list".

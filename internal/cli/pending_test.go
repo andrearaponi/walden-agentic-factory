@@ -1,0 +1,786 @@
+package cli
+
+// factory pending: what is open for the caller. Every owner and settling event
+// is written by hand from the roles and from the table of the requirements.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/clocktest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+)
+
+// minute is a time of the round of these tests, so many minutes after 12:00.
+func minute(m int) time.Time { return time.Date(2026, 12, 7, 12, m, 0, 0, time.UTC) }
+
+// pendingRound is a round with items A and B, read at 13:00.
+func pendingRound(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.zone = time.UTC
+	f.clock = clocktest.New(minute(60))
+	f.addItem("A", "event-log", "event-log", "walden-factory")
+	f.addItem("B", "", "item-b", "walden-factory")
+	return f
+}
+
+// event appends an event of a minute of the round and returns its seq.
+func (f *fixture) event(m int, actor, typ, item string, data map[string]any) int64 {
+	f.t.Helper()
+	return f.putAt(minute(m), actor, typ, item, data, "").Seq
+}
+
+func (f *fixture) give(m int, item, to, step string) int64 {
+	f.t.Helper()
+	return f.event(m, orch, "item.assigned", item, map[string]any{"to": to, "step": step})
+}
+
+// close records that a step ended: done, blocked or paused.
+func (f *fixture) close(m int, actor, item, step, how string) int64 {
+	f.t.Helper()
+	data := map[string]any{"step": step}
+	if how == "blocked" {
+		data["reason"] = "no tool"
+	}
+	return f.event(m, actor, "step."+how, item, data)
+}
+
+// reviewed records a review round with a finding of each severity.
+func (f *fixture) reviewed(m int, item string, severities ...string) int64 {
+	f.t.Helper()
+	findings := []any{}
+	for _, severity := range severities {
+		findings = append(findings, finding(severity, "One"))
+	}
+	return f.event(m, "wf-reviewer", "review.round", item, map[string]any{"round": 1, "on": "code",
+		"commits": map[string]any{"walden-factory": "1111111"}, "findings": findings})
+}
+
+func (f *fixture) question(m int, item, audience string, blocking bool, text string) int64 {
+	f.t.Helper()
+	return f.event(m, orch, "question.asked", item,
+		map[string]any{"audience": audience, "blocking": blocking, "question": text})
+}
+
+func (f *fixture) answered(m, number int) int64 {
+	f.t.Helper()
+	return f.event(m, "assistant", "question.answered", "",
+		map[string]any{"number": number, "answer": "Yes", "by": "operator"})
+}
+
+func (f *fixture) mergeAsked(m int, item, commit string) int64 {
+	f.t.Helper()
+	return f.event(m, orch, "merge.requested", item,
+		map[string]any{"repo": "walden-factory", "branch": "item", "commit": commit, "against": "2222222"})
+}
+
+func (f *fixture) mergeMade(m int, item string) int64 {
+	f.t.Helper()
+	return f.event(m, "assistant", "merge.done", item, map[string]any{"repo": "walden-factory",
+		"commit": "1111111", "tree": "3333333333333333333333333333333333333333", "as_predicted": true})
+}
+
+// pending is what the agent of a terminal reads.
+func (f *fixture) pending(pane string) string {
+	f.t.Helper()
+	r := f.ok(pane, "pending")
+	if r.stderr != "" {
+		f.t.Fatalf("pending: %s", r.stderr)
+	}
+	return r.stdout
+}
+
+// section is the lines under the header that starts with a title, up to the
+// next line that is not indented.
+func section(out, title string) []string {
+	var lines []string
+	inside := false
+	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		if !strings.HasPrefix(l, "  ") {
+			inside = strings.HasPrefix(l, title)
+		} else if inside {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// listed are the seqs of the events of a section.
+func seqsUnder(out, title string) []int64 {
+	seqs := []int64{}
+	for _, l := range section(out, title) {
+		if rest, ok := strings.CutPrefix(l, "  #"); ok {
+			n, err := strconv.ParseInt(rest[:strings.IndexByte(rest, ' ')], 10, 64)
+			if err == nil {
+				seqs = append(seqs, n)
+			}
+		}
+	}
+	return seqs
+}
+
+// open are the seqs of the events that asked for the open moves of the reader.
+func (f *fixture) open(pane string) []int64 {
+	f.t.Helper()
+	return seqsUnder(f.pending(pane), "== Open for ")
+}
+
+func (f *fixture) wantOpen(pane string, want ...int64) {
+	f.t.Helper()
+	if got := f.open(pane); !slices.Equal(got, append([]int64{}, want...)) {
+		f.t.Errorf("open for %q: %v, want %v\n%s", pane, got, want, f.pending(pane))
+	}
+}
+
+func wantLines(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("the lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestPendingR1AC1(t *testing.T) {
+	t.Run("a step closed that the orchestrator read", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-spec", "design")
+		done := f.close(2, "wf-spec", "A", "design", "done")
+		f.ok(pOrch, "inbox")
+		if out := f.ok(pOrch, "inbox").stdout; out != "nothing new\n" {
+			t.Fatalf("inbox: %q", out)
+		}
+		wantLines(t, section(f.pending(pOrch), "== Open for wf-orchestrator"),
+			"  #"+strconv.FormatInt(done, 10)+" 12:02 wf-spec step.done A design",
+			"    open for 58 min",
+			"  factory show A")
+	})
+	t.Run("two questions that the assistant read", func(t *testing.T) {
+		f := pendingRound(t)
+		first := f.question(1, "A", "assistant", true, "Ship it?")
+		second := f.question(2, "", "operator", false, "Rename it?")
+		f.ok(noPane, "inbox")
+		if out := f.ok(noPane, "inbox").stdout; out != "nothing new\n" {
+			t.Fatalf("inbox: %q", out)
+		}
+		f.wantOpen(noPane, first, second)
+		f.wantOpen(pOrch)
+		if out := f.pending(pOrch); !strings.HasPrefix(out, "no open move found\n") {
+			t.Errorf("with no move:\n%s", out)
+		}
+	})
+	t.Run("each kind for its actor", func(t *testing.T) {
+		f := pendingRound(t)
+		work := f.give(1, "A", "wf-implementer", "implementation")
+		f.give(4, "", "wf-tester", "test")
+		test := f.close(5, "wf-tester", "", "test", "blocked")
+		f.give(6, "", "wf-reviewer", "integration")
+		review := f.reviewed(7, "", "blocker")
+		question := f.question(8, "A", "assistant", false, "Go on?")
+		f.give(9, "B", "wf-spec", "design")
+		item := f.close(10, "wf-spec", "B", "design", "done")
+
+		f.wantOpen(noPane, test, review, question)
+		f.wantOpen(pOrch, item)
+		f.wantOpen(pImpl, work)
+		f.wantOpen(pSpec)
+		f.wantOpen(pRev)
+	})
+	t.Run("merge", func(t *testing.T) {
+		f := pendingRound(t)
+		merge := f.mergeAsked(1, "B", "1111111")
+		f.wantOpen(noPane, merge)
+		f.wantOpen(pOrch)
+	})
+	t.Run("a stopped integration and verify", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "", "wf-implementer", "integration")
+		integration := f.close(2, "wf-implementer", "", "integration", "blocked")
+		f.give(3, "", "wf-tester", "verify")
+		verify := f.close(4, "wf-tester", "", "verify", "paused")
+		f.wantOpen(pOrch, integration, verify)
+		f.wantOpen(noPane)
+		f.wantOpen(pImpl)
+	})
+	t.Run("help", func(t *testing.T) {
+		f := pendingRound(t)
+		for _, role := range []string{"orchestrator", "spec", "implementer", "reviewer", "tester", "assistant"} {
+			if out := f.ok(noPane, "help", role).stdout; !strings.Contains(out, "factory pending") {
+				t.Errorf("help %s does not list pending:\n%s", role, out)
+			}
+		}
+	})
+}
+
+func TestPendingR1AC2(t *testing.T) {
+	t.Run("integration reviewed and test closed", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "", "wf-reviewer", "integration")
+		f.give(2, "", "wf-tester", "test")
+		review := f.reviewed(3, "", "blocker")
+		f.wantOpen(noPane, review)
+		test := f.close(4, "wf-tester", "", "test", "done")
+		f.wantOpen(noPane, review, test)
+		f.give(5, "", "wf-tester", "verify")
+		f.wantOpen(noPane, review)
+		f.give(6, "", "wf-reviewer", "integration")
+		f.wantOpen(noPane)
+		if out := f.pending(noPane); !strings.HasPrefix(out, "no open move found\n") {
+			t.Errorf("after the new assignment:\n%s", out)
+		}
+	})
+	t.Run("a blocked test stays", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "", "wf-tester", "test")
+		test := f.close(2, "wf-tester", "", "test", "blocked")
+		f.give(3, "", "wf-tester", "verify")
+		f.wantOpen(noPane, test)
+		f.wantOpen(pOrch)
+	})
+	t.Run("a paused verify stays", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "", "wf-tester", "verify")
+		verify := f.close(2, "wf-tester", "", "verify", "paused")
+		f.give(3, "", "wf-tester", "test")
+		f.wantOpen(pOrch, verify)
+		f.wantOpen(noPane)
+	})
+	t.Run("the delivery settles every round step", func(t *testing.T) {
+		f := pendingRound(t)
+		f.mergeAsked(1, "A", "1111111")
+		f.mergeMade(2, "A")
+		f.give(3, "", "wf-tester", "verify")
+		verify := f.close(4, "wf-tester", "", "verify", "paused")
+		f.give(5, "", "wf-reviewer", "integration")
+		review := f.reviewed(6, "", "blocker")
+		f.wantOpen(pOrch, verify)
+		f.wantOpen(noPane, review)
+		f.event(7, "assistant", "delivery.merged", "", map[string]any{"head": "1111111"})
+		f.wantOpen(pOrch)
+		f.wantOpen(noPane)
+	})
+}
+
+func TestPendingR1AC3(t *testing.T) {
+	f := pendingRound(t)
+	f.give(1, "A", "wf-implementer", "implementation")
+	f.question(2, "A", "operator", true, "Ship it without the second format?\nsecond line")
+	f.mergeAsked(3, "B", "1111111")
+	f.mergeAsked(10, "B", "4444444")
+	f.question(11, "", "assistant", false, "Rename it?")
+
+	wantLines(t, section(f.pending(noPane), "== Open for assistant"),
+		"  #5 12:02 wf-orchestrator question.asked A question 1 for operator blocking",
+		"      Ship it without the second format?",
+		"    open for 58 min",
+		"  #6 12:03 wf-orchestrator merge.requested B walden-factory 1111111",
+		"    open for 57 min",
+		"    last requested commit 4444444",
+		"  #8 12:11 wf-orchestrator question.asked - question 2 for assistant",
+		"      Rename it?",
+		"    open for 49 min",
+		"  factory show A; factory show B")
+	wantLines(t, section(f.pending(pImpl), "== Open for wf-implementer"),
+		"  #4 12:01 wf-orchestrator item.assigned A implementation to wf-implementer",
+		"    open for 59 min",
+		"  factory show A")
+
+	// A request after a new assignment has its own number and age.
+	f.give(20, "B", "wf-spec", "design")
+	f.mergeAsked(30, "B", "5555555")
+	wantLines(t, section(f.pending(noPane), "== Open for assistant")[3:6],
+		"  #8 12:11 wf-orchestrator question.asked - question 2 for assistant",
+		"      Rename it?",
+		"    open for 49 min")
+	wantLines(t, section(f.pending(noPane), "== Open for assistant")[6:9],
+		"  #10 12:30 wf-orchestrator merge.requested B walden-factory 5555555",
+		"    open for 30 min",
+		"    last requested commit 5555555")
+
+	// After a hold and a resume an older move has both ages.
+	f.event(40, "assistant", "round.hold", "", map[string]any{})
+	f.event(48, "assistant", "round.resume", "", map[string]any{})
+	later := f.question(55, "", "assistant", false, "And now?")
+	out := section(f.pending(noPane), "== Open for assistant")
+	wantLines(t, out[:3],
+		"  #5 12:02 wf-orchestrator question.asked A question 1 for operator blocking",
+		"      Ship it without the second format?",
+		"    open for 58 min (12 min since resume)")
+	wantLines(t, out[len(out)-4:],
+		"  #"+strconv.FormatInt(later, 10)+" 12:55 wf-orchestrator question.asked - question 3 for assistant",
+		"      And now?",
+		"    open for 5 min",
+		"  factory show A; factory show B")
+
+	// An age of hours is said in hours.
+	f.clock.Advance(125 * time.Minute) // clock-bound
+	if out := f.pending(pImpl); !strings.Contains(out, "    open for 3 h 4 min (2 h 17 min since resume)\n") {
+		t.Errorf("two hours later:\n%s", out)
+	}
+}
+
+func TestPendingR1AC4(t *testing.T) {
+	t.Run("a blocked step and a blocked diagnostic", func(t *testing.T) {
+		f := pendingRound(t)
+		f.event(0, orch, "item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first",
+			"scope": "diagnostic-only", "source": "plan", "worktrees": []any{map[string]any{
+				"repo": "walden-factory", "path": "wt/walden-factory/d", "branch": "d", "base": "origin/main"}}})
+		f.give(1, "A", "wf-spec", "design")
+		blocked := f.close(2, "wf-spec", "A", "design", "blocked")
+		f.give(3, "D", "wf-implementer", "reproduction")
+		diagnostic := f.close(4, "wf-implementer", "D", "reproduction", "blocked")
+		first := f.question(5, "A", "operator", true, "Which tool?")
+		second := f.question(6, "D", "operator", true, "Which host?")
+		other := f.question(7, "B", "operator", true, "Other item?")
+		soft := f.question(8, "A", "assistant", false, "A note?")
+
+		out := section(f.pending(pOrch), "== Open for wf-orchestrator")
+		wantLines(t, out,
+			"  #"+strconv.FormatInt(blocked, 10)+" 12:02 wf-spec step.blocked A design",
+			"      no tool",
+			"    open for 58 min",
+			"    blocking question 1 for operator has no answer",
+			"  #"+strconv.FormatInt(diagnostic, 10)+" 12:04 wf-implementer step.blocked D reproduction",
+			"      no tool",
+			"    open for 56 min",
+			"    blocking question 2 for operator has no answer",
+			"  factory show A; factory show D")
+		// The assistant brings each question, the one that does not block too.
+		f.wantOpen(noPane, first, second, other, soft)
+
+		f.answered(9, 1)
+		f.answered(10, 2)
+		f.wantOpen(pOrch, blocked, diagnostic)
+		if out := f.pending(pOrch); strings.Contains(out, "blocking question") {
+			t.Errorf("an answered question is still named:\n%s", out)
+		}
+		f.wantOpen(noPane, other, soft)
+	})
+	t.Run("a clean round 0 whose approval is asked for", func(t *testing.T) {
+		f, dir := approvable(t)
+		f.zone = time.UTC
+		round := f.readRound("design", at(f.head(dir)))
+		f.ok(pOrch, "ask", "--approval", "A", "design")
+		asked := f.seq()
+		out := section(f.pending(pOrch), "== Open for wf-orchestrator")
+		if got := seqsUnder(f.pending(pOrch), "== Open for "); !slices.Equal(got, []int64{round}) ||
+			!slices.Contains(out, "    blocking question 1 for assistant has no answer") {
+			t.Errorf("the orchestrator: %v\n%s", got, strings.Join(out, "\n"))
+		}
+		f.wantOpen(noPane, asked)
+	})
+}
+
+// The logs of "Beside Health" in the design: what pending lists for its caller,
+// and what Health says holds the round. Each answer is written by hand.
+func TestPendingBeside(t *testing.T) {
+	// round is a round with item A alone, read at 13:00.
+	round := func(t *testing.T) *fixture {
+		f := newFixture(t)
+		f.zone = time.UTC
+		f.clock = clocktest.New(minute(60))
+		f.addItem("A", "event-log", "event-log", "walden-factory")
+		return f
+	}
+	waits := func(t *testing.T, f *fixture, want ...string) {
+		t.Helper()
+		var got []string
+		for _, l := range healthLinesOf(f.ok(pOrch, "status").stdout) {
+			if rest, ok := strings.CutPrefix(l, "  waits on "); ok {
+				got = append(got, rest)
+			}
+		}
+		wantLines(t, got, want...)
+	}
+
+	t.Run("a result with an open blocking question", func(t *testing.T) {
+		f := round(t)
+		f.give(0, "A", "wf-spec", "design")
+		done := f.close(10, "wf-spec", "A", "design", "done")
+		question := f.question(20, "A", "operator", true, "Go on?")
+		f.wantOpen(pOrch, done)
+		f.wantOpen(noPane, question) // the operator's in Health, the assistant's here
+		waits(t, f, "operator: question 1 of A, 40 min")
+	})
+	t.Run("a question that does not block", func(t *testing.T) {
+		f := round(t)
+		f.give(0, "A", "wf-spec", "design")
+		question := f.question(10, "A", "assistant", false, "Go on?")
+		f.wantOpen(noPane, question)
+		waits(t, f)
+	})
+	t.Run("the result of a diagnostic", func(t *testing.T) {
+		f := round(t)
+		f.event(0, orch, "item.added", "D", map[string]any{"title": "Item D", "kind": "reproduce-first",
+			"scope": "diagnostic-only", "source": "plan", "worktrees": []any{map[string]any{
+				"repo": "walden-factory", "path": "wt/walden-factory/d", "branch": "d", "base": "origin/main"}}})
+		f.give(0, "D", "wf-implementer", "reproduction")
+		done := f.close(10, "wf-implementer", "D", "reproduction", "done")
+		f.wantOpen(pOrch, done)
+		waits(t, f)
+	})
+	t.Run("a finished round step while an item is open", func(t *testing.T) {
+		f := round(t)
+		f.give(0, "", "wf-tester", "test")
+		test := f.close(10, "wf-tester", "", "test", "done")
+		f.wantOpen(noPane, test)
+		f.wantOpen(pOrch)
+		waits(t, f)
+	})
+	t.Run("a review after the merge of its item", func(t *testing.T) {
+		f := round(t)
+		f.mergeAsked(0, "A", "1111111")
+		f.mergeMade(1, "A")
+		f.give(5, "A", "wf-reviewer", "review")
+		f.mergeAsked(6, "A", "1111111")
+		f.mergeMade(7, "A")
+		review := f.reviewed(10, "A", "major")
+		f.wantOpen(pOrch, review)
+		waits(t, f)
+	})
+
+	// merged is a round whose only item is merged at a minute.
+	merged := func(t *testing.T, m int) *fixture {
+		f := round(t)
+		f.mergeAsked(m, "A", "1111111")
+		f.mergeMade(m, "A")
+		return f
+	}
+	const (
+		verifyLine = "  #%s wf-tester step.done verify verify"
+		testLine   = "  #%s wf-tester step.done test test"
+	)
+	lines := func(t *testing.T, f *fixture, want ...string) {
+		t.Helper()
+		var got []string
+		for _, l := range section(f.pending(noPane), "== Open for assistant") {
+			if !strings.HasPrefix(l, "  factory show") {
+				got = append(got, l)
+			}
+		}
+		wantLines(t, got, want...)
+		f.wantOpen(pOrch)
+	}
+	line := func(form string, seq int64, clock string) string {
+		return strings.Replace(form, "%s", strconv.FormatInt(seq, 10)+" "+clock, 1)
+	}
+
+	t.Run("two round steps assigned together", func(t *testing.T) {
+		f := merged(t, 0)
+		f.give(0, "", "wf-tester", "verify")
+		f.give(1, "", "wf-tester", "test")
+		verify := f.close(10, "wf-tester", "", "verify", "done")
+		test := f.close(20, "wf-tester", "", "test", "done")
+		lines(t, f,
+			line(verifyLine, verify, "12:10"), "    open for 50 min",
+			line(testLine, test, "12:20"), "    open for 40 min")
+		waits(t, f, "assistant: what follows test, 40 min")
+	})
+	t.Run("the second assigned after the first ended", func(t *testing.T) {
+		f := merged(t, 0)
+		f.give(0, "", "wf-tester", "verify")
+		f.close(10, "wf-tester", "", "verify", "done")
+		f.give(15, "", "wf-tester", "test")
+		test := f.close(20, "wf-tester", "", "test", "done")
+		lines(t, f, line(testLine, test, "12:20"), "    open for 40 min")
+		waits(t, f, "assistant: what follows test, 40 min")
+	})
+	t.Run("the last item merged after the step", func(t *testing.T) {
+		f := round(t)
+		f.give(0, "", "wf-tester", "verify")
+		verify := f.close(10, "wf-tester", "", "verify", "done")
+		f.mergeAsked(30, "A", "1111111")
+		f.mergeMade(30, "A")
+		lines(t, f, line(verifyLine, verify, "12:10"), "    open for 50 min")
+		waits(t, f, "assistant: what follows verify, 30 min")
+	})
+	t.Run("the age after an approval", func(t *testing.T) {
+		f := round(t)
+		f.give(0, "A", "wf-reviewer", "round0")
+		review := f.event(10, "wf-reviewer", "review.round", "A", map[string]any{"round": 0, "on": "design",
+			"commits": map[string]any{"walden-factory": "1111111"}, "findings": []any{}})
+		f.approved(30, "A", "design", review)
+		if out := f.pending(pOrch); !strings.Contains(out, "    open for 50 min\n") {
+			t.Errorf("pending counts from the result:\n%s", out)
+		}
+		f.wantOpen(pOrch, review)
+		waits(t, f, "orchestrator: A, next step, 30 min")
+	})
+}
+
+func TestPendingR4AC1(t *testing.T) {
+	t.Run("an invalid line", func(t *testing.T) {
+		f := pendingRound(t)
+		f.question(1, "A", "assistant", true, "Go on?")
+		f.appendRaw("not an event\n")
+		r := f.run(noPane, "pending")
+		if r.code != 1 || r.stdout != "" || !strings.Contains(r.stderr, "factory log verify") {
+			t.Errorf("exit %d\nstdout %s\nstderr %s", r.code, r.stdout, r.stderr)
+		}
+	})
+	t.Run("a log that cannot be read", func(t *testing.T) {
+		f := pendingRound(t)
+		log := f.at("board", "events.jsonl")
+		if err := os.Remove(log); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(log, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r := f.run(noPane, "pending")
+		if r.code != 1 || r.stdout != "" || !strings.Contains(r.stderr, "events.jsonl") {
+			t.Errorf("exit %d\nstdout %s\nstderr %s", r.code, r.stdout, r.stderr)
+		}
+	})
+	t.Run("a cut last line", func(t *testing.T) {
+		f := pendingRound(t)
+		question := f.question(1, "A", "assistant", true, "Go on?")
+		f.appendRaw(`{"seq":`)
+		f.wantOpen(noPane, question)
+	})
+	t.Run("no event", func(t *testing.T) {
+		f := newFixture(t)
+		if out := f.pending(noPane); !strings.HasPrefix(out, "no open move found\n") {
+			t.Errorf("%q", out)
+		}
+	})
+}
+
+func TestPendingR4AC2(t *testing.T) {
+	// every is a round with one open move of each kind.
+	every := func(t *testing.T) *fixture {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-implementer", "implementation")
+		f.give(2, "B", "wf-spec", "design")
+		f.close(3, "wf-spec", "B", "design", "done")
+		// The test comes last: an assignment after it would settle its result.
+		f.give(4, "", "wf-tester", "verify")
+		f.close(5, "wf-tester", "", "verify", "blocked")
+		f.give(6, "", "wf-tester", "test")
+		f.close(7, "wf-tester", "", "test", "done")
+		f.question(8, "", "assistant", false, "Go on?")
+		f.mergeAsked(9, "A", "1111111")
+		return f
+	}
+	panes := []string{noPane, pOrch, pImpl}
+	silent := func(t *testing.T, f *fixture, words string) {
+		t.Helper()
+		for _, pane := range panes {
+			out := f.pending(pane)
+			if !strings.Contains(out, words) || strings.Contains(out, "== ") || strings.Contains(out, "#") ||
+				strings.Contains(out, "no open move") {
+				t.Errorf("for %q, want only %q:\n%s", pane, words, out)
+			}
+		}
+	}
+	counts := func(t *testing.T, f *fixture) []int {
+		t.Helper()
+		var n []int
+		for _, pane := range panes {
+			n = append(n, len(f.open(pane)))
+		}
+		return n
+	}
+	closedFile := func(f *fixture) { f.write(f.at("state", "closed"), "") }
+
+	t.Run("open", func(t *testing.T) {
+		// Work for the implementer, two results for the orchestrator, and a
+		// round step, a question and a merge for the assistant.
+		if got := counts(t, every(t)); !slices.Equal(got, []int{3, 2, 1}) {
+			t.Fatalf("open moves of the assistant, the orchestrator and the implementer: %v", got)
+		}
+	})
+	t.Run("held, then resumed", func(t *testing.T) {
+		f := every(t)
+		f.event(20, "assistant", "round.hold", "", map[string]any{})
+		silent(t, f, "the round is held")
+		f.event(40, "assistant", "round.resume", "", map[string]any{})
+		if got := counts(t, f); !slices.Equal(got, []int{3, 2, 1}) {
+			t.Errorf("after resume: %v", got)
+		}
+		if out := f.pending(pImpl); !strings.Contains(out, "    open for 59 min (20 min since resume)\n") {
+			t.Errorf("after resume:\n%s", out)
+		}
+	})
+	t.Run("closed by an event", func(t *testing.T) {
+		f := every(t)
+		f.event(20, "assistant", "round.closed", "", map[string]any{})
+		silent(t, f, "the round is closed")
+	})
+	t.Run("closed by the file", func(t *testing.T) {
+		f := every(t)
+		closedFile(f)
+		silent(t, f, "the round is closed")
+	})
+	t.Run("held and closed", func(t *testing.T) {
+		f := every(t)
+		f.event(20, "assistant", "round.hold", "", map[string]any{})
+		closedFile(f)
+		silent(t, f, "the round is closed")
+	})
+}
+
+// deafCore is a Core that cannot be asked.
+type deafCore struct{}
+
+func (deafCore) Open(context.Context, herdr.OpenOptions) (herdr.Session, error) {
+	return nil, errors.New("no answer from Core")
+}
+
+func TestPendingR4AC3(t *testing.T) {
+	record := func(change func(r *herdr.Terminal)) func(f *fixture) {
+		return func(f *fixture) {
+			r := f.rig.Records["wf-spec"]
+			labels := map[string]string{}
+			for k, v := range r.Labels {
+				labels[k] = v
+			}
+			r.Labels = labels
+			change(&r)
+			f.herdr.Set(r)
+		}
+	}
+	cases := []struct {
+		name    string
+		pane    string
+		change  func(f *fixture)
+		deaf    bool
+		refusal string
+	}{
+		{"a terminal that is no member", "t99", nil, false, "identity"},
+		{"a worker of another round", pSpec, record(func(r *herdr.Terminal) { r.Labels[herdr.RoundLabel] = "other" }),
+			false, "identity"},
+		{"a stale registration", pSpec, record(func(r *herdr.Terminal) { r.Labels[herdr.LaunchLabel] = "old" }),
+			false, "identity"},
+		{"a terminal that has ended", pSpec, record(func(r *herdr.Terminal) { r.State = "exited" }), false, "identity"},
+		{"Core cannot be asked", pSpec, nil, true, "identity"},
+		{"a folder without state", noPane, func(f *fixture) {
+			if err := os.RemoveAll(f.at("state")); err != nil {
+				f.t.Fatal(err)
+			}
+		}, false, "state/"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := pendingRound(t)
+			f.question(1, "A", "assistant", true, "Go on?")
+			if c.change != nil {
+				c.change(f)
+			}
+			call := func(command string) result {
+				if !c.deaf {
+					return f.run(c.pane, command)
+				}
+				f.callerAt(c.pane)
+				f.t.Setenv("PATH", f.path)
+				var out, warn strings.Builder
+				env := f.env([]string{command}, &out, &warn)
+				env.Herdr = deafCore{}
+				code := Main(env)
+				return result{code, out.String(), warn.String()}
+			}
+			inbox, got := call("inbox"), call("pending")
+			if inbox.code != 1 || !strings.Contains(inbox.stderr, c.refusal) {
+				t.Fatalf("inbox was not refused for %s: %+v", c.refusal, inbox)
+			}
+			cause := func(r result) string { first, _, _ := strings.Cut(r.stderr, "\n"); return first }
+			if got.code != 1 || got.stdout != "" || cause(got) != cause(inbox) {
+				t.Errorf("pending: exit %d\nstdout %s\nstderr %s\ninbox: %s", got.code, got.stdout, got.stderr, inbox.stderr)
+			}
+		})
+	}
+}
+
+func TestPendingR4AC6(t *testing.T) {
+	const (
+		head    = "Not in this list:"
+		answers = "  answers and decisions: the Decisions of board/STATUS.md"
+		agents  = "  reports about agents: factory status"
+	)
+	orchestrator := []string{head, answers, agents,
+		"  items that are still queued: factory status and the Queue of PLAN.md"}
+	assistantLines := []string{head, answers, agents,
+		"  the first round step after the last merge, and the close of the round after the delivery: factory status",
+		"  failures that the manual test gives only in its text: board/outcome.md"}
+	worker := []string{head, answers}
+
+	last := func(t *testing.T, f *fixture, pane string, want []string) {
+		t.Helper()
+		out := f.pending(pane)
+		lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+		i := slices.Index(lines, head)
+		if i < 0 {
+			t.Fatalf("no last part:\n%s", out)
+		}
+		wantLines(t, lines[i:], want...)
+		if strings.Contains(out, "nothing to do") {
+			t.Errorf("for %q:\n%s", pane, out)
+		}
+	}
+	each := func(t *testing.T, f *fixture) {
+		t.Helper()
+		last(t, f, pOrch, orchestrator)
+		last(t, f, noPane, assistantLines)
+		last(t, f, pImpl, worker)
+	}
+
+	t.Run("four queued items", func(t *testing.T) {
+		f := pendingRound(t)
+		f.addItem("C", "", "item-c", "walden-factory")
+		f.addItem("E", "", "item-e", "walden-factory")
+		for _, pane := range []string{noPane, pOrch, pImpl} {
+			f.wantOpen(pane)
+			if out := f.pending(pane); !strings.HasPrefix(out, "no open move found\nNot in this list:\n") {
+				t.Errorf("for %q:\n%s", pane, out)
+			}
+		}
+		each(t, f)
+	})
+	t.Run("every item merged and no round step", func(t *testing.T) {
+		f := pendingRound(t)
+		for _, item := range []string{"A", "B"} {
+			f.mergeAsked(1, item, "1111111")
+			f.mergeMade(2, item)
+		}
+		each(t, f)
+	})
+	t.Run("one move", func(t *testing.T) {
+		f := pendingRound(t)
+		f.give(1, "A", "wf-implementer", "implementation")
+		f.give(2, "B", "wf-spec", "design")
+		f.close(3, "wf-spec", "B", "design", "done")
+		f.question(4, "", "assistant", false, "Go on?")
+		for _, pane := range []string{noPane, pOrch, pImpl} {
+			if n := len(f.open(pane)); n != 1 {
+				t.Fatalf("for %q: %d moves", pane, n)
+			}
+		}
+		each(t, f)
+	})
+}
+
+// approved appends the approval of a phase that names the round it rests on.
+func (f *fixture) approved(m int, item, phase string, ref int64) {
+	f.t.Helper()
+	log, err := eventlog.Open(f.dir, func() time.Time { return minute(m) }, "0.4.0")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]any{"feature": "event-log", "phase": phase,
+		"commits": map[string]any{"walden-factory": "1111111"}, "walden": "0.21.0"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	e := board.Event{Actor: "assistant", Type: "approval", Item: &item, Ref: &ref, Data: data}
+	if _, err := log.Append(e, nil); err != nil {
+		f.t.Fatal(err)
+	}
+}

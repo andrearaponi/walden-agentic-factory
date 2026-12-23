@@ -1,0 +1,69 @@
+{
+  "schema_version": "v1alpha2",
+  "feature": "active-supervision",
+  "tasks": {
+    "1": {
+      "task_fingerprint": "sha256:8ec15cd5e154446d51c6d853e77f98726500bb470cb28411a34c9d3c58f591dd",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:92f317a51774194c68f3617f7b39b85365c51e33c938e13f9ba09de393da3a63"
+      },
+      "requirements_fingerprint": "sha256:986fc4ecaf5076fe6f4d2bd26fe386d3a99cfc6493d0c65826dcf7734df05926",
+      "design_fingerprint": "sha256:b6bf779bfa99d50418ea999f26b6b3f0ee1e3f00b173b3900134aee6189a3a58",
+      "tasks_fingerprint": "sha256:df924a6c37b715a182105e55fbbde36a2741736dc0f381f19805aa5b23ec6509",
+      "code_identity": "sha256:92f317a51774194c68f3617f7b39b85365c51e33c938e13f9ba09de393da3a63",
+      "tree": {
+        "commit": "80f705da1f92d99cb56c8ba233a46cbfd8d5cd37",
+        "paths": {
+          "internal/cli/pending.go": "100644:e7e9f9fd240da2bc2dc886e1c5bc19387eb5475a",
+          "internal/cli/pending_test.go": "100644:4083ea350394525b6cf71138bf368ff8eac252c1",
+          "internal/wait/events.go": "100644:8eadf147146a008e1741e5d1a668358e53f024fa",
+          "internal/wait/moves.go": "100644:005450b1a3325147fe3af611d3575209b4090f69",
+          "internal/wait/moves_test.go": "100644:61bd343d1671bf76b424bd47f9f43c50bacb1b7b"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:0a50ca076e0d653faa1f813f82eea229ab21e1a36e44b3954682f765775bae36",
+          "C2": "sha256:bc98e1ad09993b569051cf1a6a8a6f792c6af091a35b4302a2566bfab9ba6eb4",
+          "C3": "sha256:14d7a40d9a02ac5c276189aa33100077960c6c530afb5d71d762420417200705",
+          "C4": "sha256:a3b05dc186ae7c61c4c638a44dd91635fef43d53e0d8f7222f1c6245c5336533",
+          "R1.AC1": "sha256:20799c0747b580c3f0d3d3e0e9e7857386be4c31fb9cbd89190d819ebc5e5d8e",
+          "R1.AC2": "sha256:80cb40f087b97b9e268a11bfe300e8945131a60a0315f103186654033569fc23",
+          "R1.AC3": "sha256:0dc2d090bb58f983ae0c11ea6e3e374c0cc8ab0022d5f5d388ef28fbad6033be",
+          "R1.AC4": "sha256:74f8914e145bfcbb6854db26961b7e5c4f8b64c418bef765f105e91c01d793be",
+          "R4.AC1": "sha256:5f19bd76ad6ced62f85d75b86802b8b917e36bc8b57ec8d8fb84f0d50fd6c5b4",
+          "R4.AC2": "sha256:04b770918b99bb7231b0f85dfb9f9bacd96d663dbdb472da22946868f8a99fe2",
+          "R4.AC3": "sha256:48df96bfa397c1fdd9b225e441aa45d85c240e6462b27401c151b23404cc8f46",
+          "R4.AC6": "sha256:cbca0cc2ca0594aadaa7a751838eb82b72ddead88e38a743cf4dd1ec32daf3a8"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestPending(Moves|R1AC[1-4]|Beside|R4AC[1236])$' ./internal/wait ./internal/cli | awk '{print} /^--- PASS: TestPending(Moves|R1AC[1-4]|Beside|R4AC[1236]) /{if(!seen[$3]++)n++} END{exit n!=10}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:8a8a91d995e08ac07c4710ef88ebab32b7e3ff8db4cfbdc90df1b77be45dd293",
+          "duration_ms": 5409
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T15:04:01Z"
+    }
+  }
+}
