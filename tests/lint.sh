@@ -915,4 +915,10 @@ PY
 then pass "the roles and the plan lead to one list of $(tail -n 1 "$SCRATCH/risks.out")"
 else fail "the way to the list of risks" "$(cat "$SCRATCH/risks.out")"; fi
 
+# A kept worker refuses the round until a person releases it. The statements about that,
+# and about a window, are each in the file whose reader needs them.
+if python3 -I tests/kept-instructions.py . > "$SCRATCH/kept.out" 2>&1
+then pass "the instructions for a kept worker and a window (herdr-observers R1.AC9 R1.AC17 R3.AC1 R3.AC2)"
+else fail "the instructions for a kept worker and a window" "$(cat "$SCRATCH/kept.out")"; fi
+
 finish

@@ -156,6 +156,126 @@
       "result": "passed",
       "verified_at": "2026-12-23T03:16:50Z"
     },
+    "11": {
+      "task_fingerprint": "sha256:4c05e15fae8f138dd8df9d6dcf547821940e00704c81a80142dde60d7fb471e7",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:45ee65beeba7c3891cc8daf5ebe3ccec791b1b3a7369672e7039f6e52dafaed8"
+      },
+      "requirements_fingerprint": "sha256:9c4d689acaa9c2b8cd7d4d6fd5c174bd0d9fdaa3e2f1c98503bc260ea7525985",
+      "design_fingerprint": "sha256:a9a7ebbb5df44a4ff9003740e3268cbca71d5b64e93176efccedc593d0159e90",
+      "tasks_fingerprint": "sha256:3d9dc2ddcfb834ae10349229439f19c4309b06e83fdfbf5f712a5b3b5cc11865",
+      "code_identity": "sha256:45ee65beeba7c3891cc8daf5ebe3ccec791b1b3a7369672e7039f6e52dafaed8",
+      "tree": {
+        "commit": "c90741cdec36c0a01b908aa778e733513e6fe4f5",
+        "paths": {
+          "README.md": "100644:b1268f7dfca4d13f207d6c5db16f1a65db436af1",
+          "SKILL.md": "100644:bbf5a9eed767fde697c5481103747fa0dd0b0fa0",
+          "assets/factory/PLAN.md": "100644:1a3842ef3fc906d2f0d648d22d7e0b5c9eb37aba",
+          "assets/factory/roles/orchestrator.md": "100644:daf9a0891a58d4687fdc1eb5c651d0fc3e2249a5",
+          "internal/cli/observers_instructions_test.go": "100644:d47e135f7c24dfbf46fcd9c09b44d876d7363e49",
+          "references/running.md": "100644:8b520dfc79c74980c8b024992a937c6304e027ea",
+          "tests/kept-instructions.py": "100644:e1bdff481093a0718770b616b47bb4b3fa7c6b4e",
+          "tests/lint.sh": "100755:2bb2ef28bb0eb9d5d5b96434386a751d16254cef"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "R1.AC17": "sha256:6b264a04a7da05a71eafa8ddd177ab65573e130df724a8db3408cfe8c94903dc",
+          "R1.AC9": "sha256:8ca3600214a80c2ec7a8afc991bc35efa2b27f7a3cda64b545c14a661c22275a",
+          "R3.AC1": "sha256:680285619e903b9666a6bf03f65d7320d3d4b175da0aeefbc44c57bfc91234b2",
+          "R3.AC2": "sha256:2c63e8c76bbbf93eb00b1922f6169b77b34074c1ec774f66ea2d65048c60b4a0",
+          "R4.AC1": "sha256:4a9eb3dcbfc3bc47ec055c4aac84250ecf385a7aa0b75ffdb5cb714169c5437c"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "bash tests/lint.sh | awk '{print} /^ok    the instructions for a kept worker and a window \\(herdr-observers R1[.]AC9 R1[.]AC17 R3[.]AC1 R3[.]AC2\\)/{n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:c28068d90255afb62e2ac924bb8875a27ff7681a6765005e28faef022b9ce713",
+          "duration_ms": 2799
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestObservers(LintControl|NewRound)$' ./internal/cli | awk '{print} /^--- PASS: TestObservers(LintControl|NewRound) /{if(!seen[$3]++)n++} END{exit n!=2}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b0f32e65467b3230e06ded9391c5726494bbd3614a94c1e71113a5e374048c43",
+          "duration_ms": 6447
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestCorePublishedWorkflow$' ./internal/cli | awk '{print} /^--- PASS: TestCorePublishedWorkflow /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:ec3f1f86fb4940504071417c31e90e09103acedebe4362f42f5697205b856827",
+          "duration_ms": 3860
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -run '^TestInstructionsHandoffGuidance$' ./internal/setup | awk '{print} /^--- PASS: TestInstructionsHandoffGuidance /{if(!seen[$3]++)n++} END{exit n!=1}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:793075f9a55e2ad465e78e4df9c7bf8b01b8507d9b3c72502183a8fc1819cfdb",
+          "duration_ms": 747
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "python3 -c 'import re, sys; r = open(\"references/running.md\", encoding=\"utf-8\").read(); sec = lambda txt, h: re.search(r\"(?m)^\" + re.escape(h) + r\".*?(?=^## |\\Z)\", txt, re.S); s10, s11 = sec(r, \"## 10.\"), sec(r, \"## 11.\"); assert s10 and \"`bin/factory serve --detach`\" in s10.group(0), \"running.md ## 10. missing backticked serve --detach\"; assert s11 and \"`bin/factory serve --detach`\" in s11.group(0) and \"`bin/factory serve --stop`\" in s11.group(0), \"running.md ## 11. missing separate backticked serve --detach / --stop\"; rm = open(\"README.md\", encoding=\"utf-8\").read(); st = sec(rm, \"## Telemetry\"); assert st and \"bin/factory serve\" in st.group(0), \"README.md ## Telemetry missing bin/factory serve\"' \u0026\u0026 bash tests/lint.sh \u0026\u0026 bash tests/formats.test.sh"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:d1d1c066b2b34a99b9451eb43b4d80f963bcae4df7301af1188f67adb712ce8c",
+          "duration_ms": 21905
+        },
+        {
+          "command": [
+            "sh",
+            "-c",
+            "sec=$(awk '/^## 11\\. Telemetry/{f=1} f\u0026\u0026/^## /\u0026\u0026!/^## 11\\. Telemetry/{exit} f' references/running.md); printf '%s\\n' \"$sec\" | grep -Eq '`telemetry\\.sdk\\.language`[^.]*`go`' \u0026\u0026 printf '%s\\n' \"$sec\" | grep -Fq 'board/events.jsonl' \u0026\u0026 printf '%s\\n' \"$sec\" | grep -Fq '`lifecycle.lock`' \u0026\u0026 ! printf '%s\\n' \"$sec\" | grep -Eq 'phases\\.(jsonl|lock)' \u0026\u0026 echo 'running.md section 11 updated to Go telemetry'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:518777dadb83ce64b08a25b21d7dd859dfd432fbe0f34ad2f2d411a9e8d85242",
+          "duration_ms": 24
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-23T03:22:36Z"
+    },
     "2": {
       "task_fingerprint": "sha256:39cf34c6e5b23b496e641cfcb90124e413f75c29206836b0d83ae15b80b5d1a5",
       "task_fingerprint_scheme": "walden/task-definition/v2",
