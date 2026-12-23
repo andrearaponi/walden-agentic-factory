@@ -1,9 +1,9 @@
 ---
 walden_schema_version: v1alpha1
-status: approved
-approved_at: 2026-12-23T16:36:47Z
-last_modified: 2026-12-23T16:36:47Z
-approved_fingerprint: sha256:ba202d12b2d207e760b84f44dc5c69ba72179ab69f8593961090c69be545b8eb
+status: in-review
+approved_at: 
+last_modified: 2026-12-23T20:03:37Z
+approved_fingerprint: 
 ---
 
 # Requirements Document
@@ -232,7 +232,7 @@ Two more launches had nobody's consent. A registered implementer ran `agents add
 - `C1` Go standard library only, on Linux and macOS. No new environment variable configures telemetry. The settings stay the eight of `otel-core-and-exporter`.
 - `C2` Core access stays behind `internal/herdr` and the generation 1 API. The launch request keeps its fields. No method of that API returns the server's environment, and the factory starts no probe to read it and never restarts the server.
 - `C3` These checks prevent mistakes. They do not stop a process under the same account that forges its identity or edits the round's files, as in `factory-herdr-core` NFR1.
-- `C4` Approved specifications keep their text, and their proofs keep their commands, assertions and expected results. The product has no exception, switch, variable or detection for a test. Existing tests change in one way only: the set-up of the tests in the tables below records an explicit synthetic yes under `## Goal`, with added lines and a small test helper, on a loopback collector. The helper may replace the synthetic yes that it wrote before. Their checks that telemetry off sends nothing stay as they are. Another test that turns out to need the same is a question for the operator before it is edited. The approved features whose proofs run these tests are verified again: `factory-agents`, `factory-close`, `factory-herdr-core`, `factory-serve`, `script-event-hooks`, `slim-lifecycle`, `otel-docs-and-integration-tests` and `factory-status`. The last one has no test of its own in the first table: one of its proofs runs the whole of `internal/serve`, which holds one. The second table adds `agent-session-tracing`, `factory-costs`, `factory-metrics-and-lifecycle` and `otel-core-and-exporter`. The operator approved both tables, 157 Go tests and one shell check, for this set-up only. For one of them, `TestOtelDocs_R7_AC5`, the operator also approved a second synthetic round, as said below the tables. `factory-setup` is the thirteenth feature to verify again, because `R3.AC12` changes `init`. None of its tests is edited. The tables are the most that may be edited: a test that passes unedited, for its own reason, stays as it is. The approved proofs pass with and without a launch ID in the environment, because a worker runs them from its own terminal.
+- `C4` Approved specifications keep their text, and their proofs keep their commands, assertions and expected results. The product has no exception, switch, variable or detection for a test. Existing tests change in two ways only, both in their set-up. The first is the yes: the set-up of the tests in the tables below records an explicit synthetic yes under `## Goal`, with added lines and a small test helper, on a loopback collector. The helper may replace the synthetic yes that it wrote before. One more test, `TestObserversPrivacy`, gets its yes as said below the tables. The second is a teardown, in the eleven set-ups that are listed after the tables, for what each of them starts and nothing else. Their checks that telemetry off sends nothing stay as they are. Another test that turns out to need one of the two is a question for the operator before it is edited. The approved features whose proofs run these tests are verified again: `factory-agents`, `factory-close`, `factory-herdr-core`, `factory-serve`, `script-event-hooks`, `slim-lifecycle`, `otel-docs-and-integration-tests` and `factory-status`. The last one has no test of its own in the first table: one of its proofs runs the whole of `internal/serve`, which holds one. The second table adds `agent-session-tracing`, `factory-costs`, `factory-metrics-and-lifecycle` and `otel-core-and-exporter`. The operator approved both tables, 157 Go tests and one shell check, for the yes only. For one of them, `TestOtelDocs_R7_AC5`, the operator also approved a second synthetic round, as said below the tables. `factory-setup` is the thirteenth feature to verify again, because `R3.AC12` changes `init`. None of its tests is edited. `herdr-observers` is the fourteenth, for `TestObserversPrivacy`. The tables, that test and the list of teardowns are the most that may be edited, each for its own purpose: a test that passes unedited, for its own reason, stays as it is. The approved proofs pass with and without a launch ID in the environment, because a worker runs them from its own terminal.
 - `C5` The rule for a send command belongs to the commands `telemetry export` and `telemetry daemon`, and is applied again at each pass of the daemon, as the rule of `R1.AC3` belongs to `agents up` and `agents add`. The function that builds and posts one export is internal, and the binary reaches it only through the ways that *To send* lists. A new way to send needs the same rule, and `R3.AC13` finds one that lacks it. Existing tests that call that function directly do not run a command, and stay as they are.
 
 ### Existing tests that record a synthetic yes
@@ -275,6 +275,30 @@ What the set-up must not hide:
 - `TestTelemetry_R7_AC2` and `TestTelemetry_R7_AC3` export to an address whose scheme is `file`. Their yes names that same address, so the command is still refused for its scheme. The scheme is judged before anything is opened: no file is read and no connection is made.
 - `TestTelemetry_R4_AC7` and `TestTelemetry_R7_AC10` check that secrets do not leak. Their yes names the loopback collector without the user information and the query, so the password and the headers stay in the environment, where the tests put them. In `R4_AC7` the endpoint's path repeats a header's marker. The path belongs to the collector, so the yes and its line hold that text too. The checks read the output, the requests and `state/telemetry/`, as before.
 - `TestOtelDocs_R7_AC5` and `TestOtelDocs_R7_AC6` read the results of one shared round, `executeOtelRound` with telemetry off. That round ran with telemetry off and is closed, so a yes written there lets nothing send. It stays as it is, with every observation of telemetry off. After those observations the set-up makes a second round for the contrast alone: `init` with the same binary, in the private folder of the test, then its own yes to the same loopback collector and its line. No start touches that round, and it has no worker, daemon or service. The two contrast calls of today, the notification and `telemetry export`, run there, and the look at `events.jsonl` goes there too. The set-up alone must not pass: after it there is no `events.jsonl` and no request. Without the notification `R7_AC6` fails, and without the export, or without the yes, `R7_AC5` fails. This is checked when the set-up is edited. `R7_AC6` is not one of the 97: only the set-up that it shares changes. That a closed round refuses such an export, and that a round opened again sends it, is checked by `R3.AC10`.
+
+One more test records a yes, beside the 157:
+
+- `TestObserversPrivacy`, in `internal/cli/observers_privacy_test.go`, writes a Telemetry line of its own in a plan that has no `## Goal`. That line becomes the one valid yes, under `## Goal`, to the same loopback collector and the same capture mode. No second line is added. Its privacy checks stay as they are. When the set-up is edited, it is checked that the same export without a valid yes is refused and that nothing arrives. The edit belongs to this feature, and the branch of `herdr-observers` stays as it is. The operator approved it on 2026-12-23, for this test alone.
+
+### Existing set-ups that get a teardown
+
+Each of these eleven starts a service or a daemon and has a way out on which nothing ends it. The operator approved a teardown for them on 2026-12-23, and for no other test by analogy. It gives none of them a yes: those that record one stand in the tables above.
+
+| File | Set-up |
+| --- | --- |
+| `internal/cli/telemetry_round_test.go` | `executeOtelRound` (1) |
+| `internal/cli/serve_test.go` | `TestServeCLI_R1_AC8_DetachAndStopRealProcess`, `TestServeCLI_R1_AC9_DetachIdempotent`, `TestServeCLI_R1_AC10_DetachDaemonConflict` (3) |
+| `internal/cli/close_test.go` | `TestClose_R6_AC2_Exit1And2LeaveServeRunning` (1) |
+| `internal/cli/telemetry_daemon_test.go` | `TestTelemetryDaemon_R20_AC2_RealDaemonStartLockPIDAndAppendedEvents`, `TestTelemetryDaemon_R20_AC4_StalePIDOverwritten`, `TestTelemetryDaemon_R20_AC6_RealProcessStopAndLock`, `TestTelemetryDaemon_R20_AC8_StatusReportsRunningAndStoppedReadOnly`, `TestLifecycle_EndToEnd_Binary` (5) |
+| `tests/verify-factory.test.sh` | the shell check, at its two `agents up` (1) |
+
+What the teardown must do, and must not do:
+
+- It covers every way out, a set-up that fails included, and has ended the child before the folder of the round is removed.
+- It ends only the child that this set-up started. It first checks that the process is that child: a number, or a file that was left behind, is not enough. It sends no signal to any other process.
+- It waits for the end of the child with a limit, and a child that is still there is a failure.
+- It does not take part in what the test observes: no assertion, expected result or proof command changes.
+- None of these set-ups runs before its teardown is there, also not in a run of the whole package or in a check before the work. Each run that starts a service or a daemon has a new private folder, and what a failed run shows is kept.
 
 ## Out Of Scope
 
