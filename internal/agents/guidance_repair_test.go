@@ -43,6 +43,14 @@ func TestPiUnenteredCopy(t *testing.T) {
 		}
 	}
 
+	// entered and shut give the answer about one copy before and after the
+	// right to enter the folder at dir is taken away.
+	enteredAndShut := func(t *testing.T, f *skillFixture, dir, inside, found string) {
+		t.Helper()
+		f.pi(t, "entered", "checkout/x", "x", "~/"+found)
+		unentered(t, f.path(dir), f.path(inside))
+		f.pi(t, "not entered", "checkout/x", "x", whyNoName)
+	}
 	for _, c := range []struct {
 		label, copy, shut, found string
 	}{
@@ -51,17 +59,51 @@ func TestPiUnenteredCopy(t *testing.T) {
 		{"the folder of the agents", ".agents/skills/y", ".agents/skills/y", ".agents/skills/y"},
 		{"a link into a shut folder", "shut/y", "shut", ".pi/agent/skills/y"},
 	} {
-		t.Run(c.label, func(t *testing.T) {
-			f := fixture(t, "-skills/y")
-			f.good(t, c.copy, "x")
-			if c.copy != c.found {
-				link(t, f, c.copy, c.found)
-			}
-			f.pi(t, "entered", "checkout/x", "x", "~/"+c.found+"/SKILL.md")
-			unentered(t, f.path(c.shut), f.path(c.copy+"/SKILL.md"))
-			f.pi(t, "not entered", "checkout/x", "x", whyNoName)
+		for _, entry := range []string{"-skills/y", "-skills/y/SKILL.md"} {
+			t.Run(c.label+" "+entry, func(t *testing.T) {
+				f := fixture(t, entry)
+				f.good(t, c.copy, "x")
+				if c.copy != c.found {
+					link(t, f, c.copy, c.found)
+				}
+				enteredAndShut(t, f, c.shut, c.copy+"/SKILL.md", c.found+"/SKILL.md")
+			})
+		}
+	}
+
+	t.Run("a SKILL.md that is a link into a shut folder", func(t *testing.T) {
+		f := fixture(t, "-skills/y")
+		f.good(t, "shut", "x")
+		if err := os.MkdirAll(f.path(".pi/agent/skills/y"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(t, f, "shut/SKILL.md", ".pi/agent/skills/y/SKILL.md")
+		enteredAndShut(t, f, "shut", "shut/SKILL.md", ".pi/agent/skills/y/SKILL.md")
+	})
+
+	t.Run("a lone file", func(t *testing.T) {
+		f := fixture(t, "-skills/y.md")
+		f.put(t, ".pi/agent/skills/y.md", "---\nname: x\ndescription: does a thing\n---\n")
+		enteredAndShut(t, f, ".pi/agent/skills", ".pi/agent/skills/y.md", ".pi/agent/skills/y.md")
+	})
+
+	// What a shut folder holds two levels down is not listed at all.
+	for _, entry := range []string{
+		"-skills/group/y", "-skills/group/y/SKILL.md", "-~/.pi/agent/skills/group/y", "!skills/group/y*",
+	} {
+		t.Run("a copy in a group folder "+entry, func(t *testing.T) {
+			f := fixture(t, entry)
+			f.good(t, ".pi/agent/skills/group/y", "x")
+			enteredAndShut(t, f, ".pi/agent/skills", ".pi/agent/skills/group/y/SKILL.md", ".pi/agent/skills/group/y/SKILL.md")
 		})
 	}
+
+	t.Run("an exclusion beside the group folder", func(t *testing.T) {
+		f := fixture(t, "-skills/groups/y")
+		f.good(t, ".pi/agent/skills/group/y", "x")
+		unentered(t, f.path(".pi/agent/skills"), f.path(".pi/agent/skills/group/y/SKILL.md"))
+		f.pi(t, "unmarked", "checkout/x", "x", "no mark")
+	})
 
 	t.Run("a package with a filter", func(t *testing.T) {
 		f := newSkillFixture(t)
