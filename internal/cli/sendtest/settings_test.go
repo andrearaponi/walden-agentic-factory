@@ -19,15 +19,6 @@ import (
 
 const otherID = "ffffffffffffffffffffffffffffffff"
 
-func mustContain(t *testing.T, text string, parts ...string) {
-	t.Helper()
-	for _, part := range parts {
-		if !strings.Contains(text, part) {
-			t.Fatalf("%q is missing in:\n%s", part, text)
-		}
-	}
-}
-
 // TestLaunchSafetyR2AC1: a worker's command has the worker's choice, whatever
 // the environment of its server says.
 func TestLaunchSafetyR2AC1(t *testing.T) {

@@ -17,14 +17,6 @@ import (
 // The four ways in which an assistant sends.
 var sends = []string{"export", "export --final", "daemon", "daemon --foreground"}
 
-// pending leaves a record with the marker at the end of the spool.
-func (f *factory) pending(marker string) {
-	f.t.Helper()
-	line := fmt.Sprintf(`{"v":1,"kind":"log","time":%d,"body":"test","severity":"INFO","attrs":{"event.name":"operator.notify"},"content":{"notify.body":%q}}`,
-		time.Now().Unix(), marker)
-	f.write(filepath.Join("state", "telemetry", "events.jsonl"), f.spool()+line+"\n")
-}
-
 func (f *factory) daemonRuns() bool {
 	return telemetry.ProbeDaemon(filepath.Join(f.dir, "state", "telemetry"))
 }
@@ -142,20 +134,6 @@ func (f *factory) expectSample(what string, col *telemetrytest.Collector, env []
 	if got.code != 0 || f.records() <= records || requests(col) != n {
 		f.t.Fatalf("%s: sample %+v, %d new records, %d new requests", what, got, f.records()-records, requests(col)-n)
 	}
-}
-
-// closeRound closes the round with the command, in the environment of extra.
-func (f *factory) closeRound(extra []string) result {
-	f.t.Helper()
-	product := filepath.Join(f.root, "product")
-	if err := os.MkdirAll(filepath.Join(product, "factory"), 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	got := f.run(extra, "close", "--product", product)
-	if got.code != 0 || !round.Closed(f.dir, nil) {
-		f.t.Fatalf("close: %+v", got)
-	}
-	return got
 }
 
 func (f *factory) reopen() {

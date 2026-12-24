@@ -1,12 +1,17 @@
 // Package sendtest proves on the compiled commands what may send to a
 // collector. Every round is private, every collector listens on the loopback,
 // and the runtime on the PATH is the fake one of herdrtest.
+//
+// The states of the records before and after a close are in the sibling folder
+// sendstatetest, which links this file: together they are too long for one
+// package.
 package sendtest
 
 import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -319,6 +324,37 @@ func (f *factory) spool() string {
 }
 
 func (f *factory) records() int { return strings.Count(f.spool(), "\n") }
+
+func mustContain(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Fatalf("%q is missing in:\n%s", part, text)
+		}
+	}
+}
+
+// pending leaves a record with the marker at the end of the spool.
+func (f *factory) pending(marker string) {
+	f.t.Helper()
+	line := fmt.Sprintf(`{"v":1,"kind":"log","time":%d,"body":"test","severity":"INFO","attrs":{"event.name":"operator.notify"},"content":{"notify.body":%q}}`,
+		time.Now().Unix(), marker)
+	f.write(filepath.Join("state", "telemetry", "events.jsonl"), f.spool()+line+"\n")
+}
+
+// closeRound closes the round with the command, in the environment of extra.
+func (f *factory) closeRound(extra []string) result {
+	f.t.Helper()
+	product := filepath.Join(f.root, "product")
+	if err := os.MkdirAll(filepath.Join(product, "factory"), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	got := f.run(extra, "close", "--product", product)
+	if got.code != 0 || !round.Closed(f.dir, nil) {
+		f.t.Fatalf("close: %+v", got)
+	}
+	return got
+}
 
 // telemetryBytes is the content of every file below state/telemetry/.
 func (f *factory) telemetryBytes() string {
