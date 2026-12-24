@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-23T23:53:00Z
+last_modified: 2026-12-24T00:17:29Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -138,7 +138,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 10m
       covers: ["R2.AC1", "R2.AC2", "R2.AC6", "R2.AC7", "R2.AC8", "R2.AC9", "R3.AC10", "R3.AC11", "NFR1", "NFR3"]
 
-- [ ] 3. Refuse a start that nobody agreed to, and show the choice in the preview
+- [x] 3. Refuse a start that nobody agreed to, and show the choice in the preview
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R2.AC4`, `R3.AC1`, `R3.AC2`, `R3.AC6`, `R3.AC7`, `NFR1`, `NFR2`, `NFR3`, `C2`, `C3`, `C4`
   - Design: The start gate (checks 1 to 3), The preview, Testability Matrix (G1, G4, G5), Existing proofs
   - `internal/cli/start_gate.go` with its first three checks, for `agents up`, `agents add` and `serve`; the identity that `connect` drops goes to the gate; the preview. The gate calls `round.Closed`, which is in the tree. The set-ups of the existing tests are there since task 2.
