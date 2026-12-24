@@ -39,11 +39,13 @@ func exportWarning(dir string, records round.Records, c round.Choice, refusal er
 		return warning + "The collector's address that this close was given cannot be read, " +
 			"so no Telemetry line and no line of factory.env can name it"
 	}
-	// Nor is one that does not fit in that line, as one with a blank does not:
-	// the parser of a yes has to read back the choice of this close.
-	if collector, capture, ok := round.ReadsAsYes(yesLine(c)); !ok || collector != c.Collector || capture != c.Capture {
-		return warning + "The collector's address that this close was given does not fit in a Telemetry line, " +
-			"so no yes can name it"
+	// Nor is one that the two lines of consent cannot hold. The parser of a yes
+	// has to read back the choice of this close, and in a line of factory.env a
+	// double quote would end the value before the address does.
+	if collector, capture, ok := round.ReadsAsYes(yesLine(c)); !ok || collector != c.Collector || capture != c.Capture ||
+		strings.Contains(c.Collector, `"`) {
+		return warning + "The collector's address that this close was given does not fit in a Telemetry line " +
+			"or in a line of factory.env, so no yes would let the export send"
 	}
 
 	// 2. A yes or a line is missing or in conflict, and writing it is enough.

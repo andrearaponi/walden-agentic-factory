@@ -9,15 +9,16 @@ import (
 )
 
 // The warning of close proposes a yes, and a command after it, only for an
-// address that the parser of a yes reads: an address can be printable and not
-// fit in the line. All in memory: nothing is sent and no words of the warning
+// address that the lines of consent can hold: an address can be printable and
+// not fit in them. All in memory: nothing is sent and no words of the warning
 // are run.
 func TestCloseWarningAddressThatNoYesNames(t *testing.T) {
 	const (
 		fits   = "http://127.0.0.1:4318"
 		blank  = "http://my host:4318"
 		asks   = "only when the operator says yes"
-		noLine = "does not fit in a Telemetry line, so no yes can name it"
+		quoted = `"http://127.0.0.1:4318"`
+		noLine = "does not fit in a Telemetry line or in a line of factory.env"
 	)
 	warn := func(t *testing.T, answer, address string, recorded map[string]string, active round.Active) string {
 		t.Helper()
@@ -36,12 +37,12 @@ func TestCloseWarningAddressThatNoYesNames(t *testing.T) {
 		return round.TelemetryLabel + " on, " + address + ", " + round.CaptureMetadata
 	}
 	// nothing is what a warning may not hold where no yes can name the address.
-	nothing := func(t *testing.T, warning string) {
+	nothing := func(t *testing.T, address, warning string) {
 		t.Helper()
 		if !strings.Contains(warning, noLine) {
 			t.Errorf("the warning does not say why: %q", warning)
 		}
-		for _, words := range []string{asks, "write in factory.env", yes(blank), exportCommand, "opened again"} {
+		for _, words := range []string{asks, "write in factory.env", yes(address), exportCommand, "opened again"} {
 			if strings.Contains(warning, words) {
 				t.Errorf("the warning holds %q: %q", words, warning)
 			}
@@ -49,12 +50,20 @@ func TestCloseWarningAddressThatNoYesNames(t *testing.T) {
 	}
 
 	t.Run("a blank in the address", func(t *testing.T) {
-		nothing(t, warn(t, off, blank, map[string]string{}, round.Active{}))
+		nothing(t, blank, warn(t, off, blank, map[string]string{}, round.Active{}))
+	})
+
+	// The parser of a yes takes the quotes, and factory.env would not.
+	t.Run("an address in quotes", func(t *testing.T) {
+		if _, _, ok := round.ReadsAsYes(yes(quoted)); !ok {
+			t.Fatal("the line of a yes does not take the address")
+		}
+		nothing(t, quoted, warn(t, off, quoted, map[string]string{}, round.Active{}))
 	})
 
 	t.Run("a blank, and a round that was started off", func(t *testing.T) {
 		stored := round.Active{State: round.ChoiceStored, Parts: round.StoredParts{Confirmed: &round.Choice{}}}
-		nothing(t, warn(t, off, blank, map[string]string{}, stored))
+		nothing(t, blank, warn(t, off, blank, map[string]string{}, stored))
 	})
 
 	t.Run("an address that fits", func(t *testing.T) {

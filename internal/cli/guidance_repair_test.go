@@ -27,7 +27,7 @@ func TestUsagePanelInstruction(t *testing.T) {
 		"Only the operator dismisses the panel, by typing.",
 		"`bin/factory agents commands usage`",
 		"without `--observe`",
-		"[running.md](running.md), section 1",
+		"[running.md](running.md), section 1, says",
 		"an address alone is not enough",
 	} {
 		if !strings.Contains(string(data), want) {
