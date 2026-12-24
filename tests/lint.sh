@@ -659,7 +659,7 @@ else fail "the frontmatter of SKILL.md and the borrowed skills" "$(cat "$SCRATCH
 # of the installed skill, and an older tree has none, so it is checked when it is there.
 if [ -f CHANGELOG.md ]; then
   in_skill=$(sed -n 's/^  version: *"\([0-9][0-9.]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)" *$/\1/p' SKILL.md | head -n 1)
-  in_log=$(sed -n 's/^## \[\([0-9][0-9.]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)\].*$/\1/p' CHANGELOG.md | head -n 1)
+  in_log=$(sed -n 's/^## \[\([0-9][^]]*\)\].*$/\1/p' CHANGELOG.md | head -n 1)
   if [ -n "$in_skill" ] && [ "$in_skill" = "$in_log" ]; then pass "SKILL.md and CHANGELOG.md give the same version, $in_skill"
   else fail "the version of SKILL.md and the first of CHANGELOG.md" "SKILL.md: ${in_skill:-none}" "CHANGELOG.md: ${in_log:-none}"; fi
 fi

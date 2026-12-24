@@ -87,10 +87,12 @@ if [ -f "$SKILL/CHANGELOG.md" ]; then
       print ""; print "## [9.9.9] - 2026-12-06"; done = 1 }' \
       "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
   }
-  versioned 9.9.9-rc.1 9.9.9-rc.1
-  if lint; then pass "a release candidate in both places passes the lint"
-  else fail "a release candidate in both places passes the lint" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
-  expect_grep "the lint gives the version with its suffix" "give the same version, 9\.9\.9-rc\.1$" "$SCRATCH/lint.out"
+  for candidate in 9.9.9-rc.1 9.9.9-rc.12; do
+    versioned "$candidate" "$candidate"
+    if lint; then pass "$candidate in both places passes the lint"
+    else fail "$candidate in both places passes the lint" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
+    expect_grep "the lint gives $candidate with its suffix" "give the same version, $candidate$" "$SCRATCH/lint.out"
+  done
   versioned 9.9.9-rc.1 9.9.9-rc.2
   caught "two numbers of a release candidate are caught" "the version of SKILL.md"
   expect_grep "the lint gives the number of SKILL.md" "SKILL.md: 9\.9\.9-rc\.1$" "$SCRATCH/lint.out"
@@ -101,6 +103,8 @@ if [ -f "$SKILL/CHANGELOG.md" ]; then
   caught "a release candidate under a stable entry is caught" "the version of SKILL.md"
   versioned 9.9.9-beta 9.9.9-beta
   caught "another suffix is no version" "the version of SKILL.md"
+  versioned 9.9.9 9.9.9-beta
+  caught "a first entry with another suffix is not skipped" "the version of SKILL.md"
 fi
 
 # The prompt that README.md gives for a reader's coding agent names sections of the page,

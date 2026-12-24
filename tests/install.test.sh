@@ -80,9 +80,12 @@ install_version() {
   tgit -C "$RC" commit -q -a -m "version $1"
   HOME="$SCRATCH/home-rc" "$RC/install.sh" > "$SCRATCH/rc.out" 2>&1
 }
-install_version 9.9.9-rc.1
-expect_eq "install.sh installs a release candidate" "$?" "0"
-expect_grep "and names it with its suffix" '^installed: walden-agentic-factory 9\.9\.9-rc\.1, from ' "$SCRATCH/rc.out"
+for candidate in 9.9.9-rc.1 9.9.9-rc.12; do
+  install_version "$candidate"
+  expect_eq "install.sh installs $candidate" "$?" "0"
+  expect_eq "and names $candidate with its suffix" \
+    "$(sed -n 's/^installed: walden-agentic-factory \(.*\), from .*/\1/p' "$SCRATCH/rc.out")" "$candidate"
+done
 install_version 9.9.9-beta
 expect_grep "another suffix is no version, and is not cut off" '^installed: walden-agentic-factory without a version, from ' "$SCRATCH/rc.out"
 
