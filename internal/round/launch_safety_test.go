@@ -137,7 +137,7 @@ func TestLaunchSafetyRule(t *testing.T) {
 		{choiceFullA, choiceFullA, choiceFullA},
 	} {
 		if got := Lesser(pair.a, pair.b); !got.Same(pair.want) {
-			t.Errorf("Lesser(%s, %s) = %s, want %s", pair.a.text(), pair.b.text(), got.text(), pair.want.text())
+			t.Errorf("Lesser(%s, %s) = %s, want %s", pair.a.Text(), pair.b.Text(), got.Text(), pair.want.Text())
 		}
 	}
 	for endpoint, want := range map[string]string{

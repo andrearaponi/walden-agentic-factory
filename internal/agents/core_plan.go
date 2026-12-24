@@ -43,6 +43,7 @@ type batch struct {
 	view    herdr.Projection
 	plans   []launchPlan
 	edit    []string
+	caller  herdr.Caller // who selected this Core, when connect checked it
 }
 
 func (b *batch) close() {
@@ -109,9 +110,11 @@ func (b *batch) connect(parent context.Context, methods []string, checkCaller bo
 		var control herdr.ControlLink
 		defer control.Close()
 		if checkCaller {
-			if _, err := control.Identify(ctx, b.opts.Herdr, b.folder.Dir); err != nil {
+			who, err := control.Identify(ctx, b.opts.Herdr, b.folder.Dir)
+			if err != nil {
 				return fmt.Errorf("cannot verify Core caller identity: %w", err)
 			}
+			b.caller = who
 		}
 		s, err := control.Open(ctx, b.opts.Herdr, pin, methods)
 		if err != nil {
@@ -212,7 +215,20 @@ func (b *batch) checkNames() error {
 	return nil
 }
 
+// admit runs the checks of the gate that need the caller.
+func (b *batch) admit(dry bool) error {
+	if b.opts.Gate == nil {
+		return nil
+	}
+	return b.opts.Gate.Admit(b.caller, dry)
+}
+
 func preflight(ctx context.Context, o Options, name, like string, dry bool) (*batch, error) {
+	if o.Gate != nil {
+		if err := o.Gate.Open(); err != nil {
+			return nil, err
+		}
+	}
 	b, err := openTeam(o, !dry)
 	if err != nil {
 		return nil, err
@@ -222,6 +238,10 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		return nil, err
 	}
 	if dry && !herdr.InTerminal() {
+		if err = b.admit(dry); err != nil {
+			b.close()
+			return nil, err
+		}
 		return b, nil
 	}
 	methods := herdr.StartupMethods()
@@ -229,6 +249,9 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		methods = []string{"terminal.list"}
 	}
 	if err = b.connect(ctx, methods, true); err == nil {
+		err = b.admit(dry)
+	}
+	if err == nil {
 		err = b.checkNames()
 	}
 	if err != nil {
@@ -256,6 +279,9 @@ func preview(ctx context.Context, o Options, name, like string) error {
 		fmt.Fprintln(o.stdout(), "names: checked and free on this Core")
 	} else {
 		fmt.Fprintln(o.stdout(), "names: not checked (offline preview)")
+	}
+	if o.Gate != nil {
+		o.Gate.Report(o.stdout())
 	}
 	return nil
 }

@@ -182,7 +182,6 @@ func (c *bearerCollector) delivered(marker string) (times, refused int) {
 // setting from factory.env or the defaults.
 func TestLaunchSafetyR2AC6(t *testing.T) {
 	f := newFactory(t)
-	f.children()
 	col := telemetrytest.NewCollector(t)
 	f.appendEnv(`OTEL_EXPORTER_OTLP_HEADERS="x-recorded=MARK-RECORDED"`)
 	f.yes(col.URL, "metadata")
@@ -349,7 +348,6 @@ func disagreeing(t *testing.T, f *factory) {
 	}
 
 	// 2 and 3. The records lowered to metadata under an active full.
-	f.children()
 	prepare()
 	for i, state := range states(on(col.URL, "full")) {
 		state()

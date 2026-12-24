@@ -91,6 +91,9 @@ func newFactory(t *testing.T) *factory {
 	f.appendEnv(`LOCK_DIR="`+filepath.Join(root, "locks")+`"`, `OTEL_EXPORTER_OTLP_COMPRESSION="none"`)
 	f.env = f.read("factory.env")
 	f.plan = f.read("PLAN.md")
+	// Whatever a test means to start, what runs in the round ends with it: a
+	// refusal that does not happen leaves a daemon or a service behind.
+	f.children()
 	return f
 }
 
@@ -241,8 +244,8 @@ func (f *factory) environment(extra []string) []string {
 	return append(append([]string{}, f.base...), extra...)
 }
 
-// children ends on every way out what the test leaves running: its services
-// and telemetry daemons. A test that starts one calls it first.
+// children ends on every way out what runs in the round: its services and
+// telemetry daemons. newFactory registers it before any command of the round.
 func (f *factory) children() {
 	f.t.Helper()
 	telemetrytest.NewChildren(f.bin, f.dir, filepath.Join(f.rt.Bin, "hc")).Register(f.t)

@@ -30,7 +30,9 @@ func ReadsAsYes(line string) (collector, capture string, ok bool) {
 // PlanAnswer is what the Telemetry line of a plan says. Everything that is not
 // a yes is off; Cause then says why.
 type PlanAnswer struct {
-	Yes       bool
+	Yes bool
+	// SaysOff is true when the line that counts answers with the word off.
+	SaysOff   bool
 	Collector string
 	Capture   string
 	Cause     string
@@ -99,7 +101,8 @@ func PlanAnswerOf(text string) PlanAnswer {
 	}
 	collector, capture, ok := ReadsAsYes(counted)
 	if !ok {
-		return PlanAnswer{Cause: "the Telemetry line of PLAN.md is not a yes"}
+		off := strings.TrimRight(counted, " \r") == TelemetryLabel+" off"
+		return PlanAnswer{SaysOff: off, Cause: "the Telemetry line of PLAN.md is not a yes"}
 	}
 	return PlanAnswer{Yes: true, Collector: collector, Capture: capture}
 }

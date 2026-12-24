@@ -198,7 +198,6 @@ var (
 // is allowed to, in an open round and in a closed one.
 func TestLaunchSafetyR3AC10(t *testing.T) {
 	f := newFactory(t)
-	f.children()
 	var col *telemetrytest.Collector
 	// fresh makes the round with a yes to full and its lines.
 	fresh := func() {
@@ -470,7 +469,6 @@ func (f *factory) pauses() (int, string) {
 // nothing until it is allowed again.
 func TestLaunchSafetyR3AC11(t *testing.T) {
 	f := newFactory(t)
-	f.children()
 	var col *telemetrytest.Collector
 	var plan, env []byte
 	edits := []struct {

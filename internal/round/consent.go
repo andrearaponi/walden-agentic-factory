@@ -200,7 +200,7 @@ func (r Records) excess(c Choice, out *Refusal) {
 	}
 	for _, bound := range r.Active.bounds(r.LogDoubt) {
 		if c.Widens(bound) {
-			out.add(RecordActiveChoice, "it is more than the active choice of the round, "+bound.text())
+			out.add(RecordActiveChoice, "it is more than the active choice of the round, "+bound.Text())
 			return
 		}
 	}
@@ -227,7 +227,8 @@ func (a Active) bounds(logDoubt bool) []Choice {
 	return bounds
 }
 
-func (c Choice) text() string {
+// Text names a choice in one line, without the sources of its parts.
+func (c Choice) Text() string {
 	if !c.On {
 		return "off"
 	}

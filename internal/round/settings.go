@@ -173,7 +173,7 @@ func (r Records) countedChoice(own Choice, forSend bool) (Choice, string) {
 	cause := "the active choice of the round is off"
 	// supportedOrOff keeps a supported choice and remembers why it did not.
 	supportedOrOff := func(c Choice) Choice {
-		if refusal := r.unsupported(c); refusal != nil {
+		if refusal := r.Unsupported(c); refusal != nil {
 			cause = refusal.Error()
 			return Choice{}
 		}
@@ -209,8 +209,8 @@ func (r Records) countedChoice(own Choice, forSend bool) (Choice, string) {
 	return choice, cause
 }
 
-// unsupported returns nil for a supported choice, and otherwise why it is not.
-func (r Records) unsupported(c Choice) *Refusal {
+// Unsupported returns nil for a supported choice, and otherwise why it is not.
+func (r Records) Unsupported(c Choice) *Refusal {
 	refusal := &Refusal{}
 	r.support(c, refusal)
 	if len(refusal.Records) == 0 {

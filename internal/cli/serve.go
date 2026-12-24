@@ -130,6 +130,14 @@ func runServe(c *Context) error {
 		return nil
 	}
 
+	gate := newStartGate(c)
+	if err := gate.Open(); err != nil {
+		return Refuse("factory serve: %v", err)
+	}
+	if err := gate.supported(); err != nil {
+		return Refuse("factory serve: %v", err)
+	}
+
 	if detach {
 		exe := ""
 		if c.Env.Exe != "" {

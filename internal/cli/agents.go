@@ -8,6 +8,13 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/agents"
 )
 
+// startOptions are the options of the two commands that start workers.
+func startOptions(c *Context) agents.Options {
+	o := agentsOptions(c)
+	o.Gate = newStartGate(c)
+	return o
+}
+
 func agentsOptions(c *Context) agents.Options {
 	return agents.Options{
 		Factory: c.Factory,
@@ -64,7 +71,7 @@ var agentsUpCommand = Command{
 	},
 	Args: [2]int{0, 0},
 	Run: func(c *Context) error {
-		if err := agents.Up(context.Background(), agentsOptions(c), flagBoolVal(c.Flags, "dry-run")); err != nil {
+		if err := agents.Up(context.Background(), startOptions(c), flagBoolVal(c.Flags, "dry-run")); err != nil {
 			return Refuse("agents: %v", err)
 		}
 		return nil
@@ -88,7 +95,7 @@ var agentsAddCommand = Command{
 		if flagWasSet(c.Flags, "like") && like == "" {
 			return Wrong("--like needs the name of an agent of team.tsv")
 		}
-		if err := agents.Add(context.Background(), agentsOptions(c), c.Args[0], like, flagBoolVal(c.Flags, "dry-run")); err != nil {
+		if err := agents.Add(context.Background(), startOptions(c), c.Args[0], like, flagBoolVal(c.Flags, "dry-run")); err != nil {
 			return Refuse("agents: %v", err)
 		}
 		return nil
