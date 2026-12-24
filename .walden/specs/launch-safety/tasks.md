@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-24T02:22:51Z
+last_modified: 2026-12-24T04:00:07Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -192,7 +192,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 5m
       covers: ["R1.AC3", "R1.AC5", "R4.AC1", "R4.AC4", "R4.AC5", "NFR2"]
 
-- [ ] 6. Start the service under the active choice, and pause it without one
+- [x] 6. Start the service under the active choice, and pause it without one
   - Requirements: `R1.AC4`, `R2.AC3`, `R3.AC3`, `R3.AC4`, `R3.AC5`, `R3.AC9`, `R4.AC2`, `R4.AC4`, `R4.AC7`, `NFR1`, `NFR2`, `C4`
   - Design: The last step, Who reads which settings (the service), Two starts at once, How the proofs run (The program that a test starts as a service, A lock that is taken for a moment, A round without `state/`)
   - `serve`, detached, as the child and in the foreground: the order of the steps, the process ID after the last look, the refusals that count only when no service runs, and the pass that asks `SendSettings` and writes its cause in `state/serve.log`. `up` starts its service only after its own recorded success. The service takes its lock and publishes its process ID in two steps, with its last look in between. `serve.AcquireLock` is these same two steps, one right after the other: approved proofs of `factory-serve` call it and read the file at once, and so they go on testing the code that the service runs. The program under `testdata` of `internal/cli/starttest` sets the hook for parent and child.
