@@ -1,7 +1,8 @@
 package starttest
 
 // The tests of two starts of a round, and of what a start refuses before it
-// makes any process.
+// makes any process. They have a package of their own beside starttest, for
+// its time: harness_test.go and helpers_test.go are links to the files there.
 
 import (
 	"fmt"
