@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 const (
@@ -165,24 +165,7 @@ func (l *ServeLock) Release() {
 // ReadServePID parses state/serve.pid as a strictly positive decimal integer,
 // returning 0 when missing, unreadable, or malformed.
 func ReadServePID(stateDir string) int {
-	raw, err := os.ReadFile(filepath.Join(stateDir, servePIDFile))
-	if err != nil {
-		return 0
-	}
-	s := strings.TrimSpace(string(raw))
-	if s == "" {
-		return 0
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0
-		}
-	}
-	pid, err := strconv.Atoi(s)
-	if err != nil || pid <= 0 {
-		return 0
-	}
-	return pid
+	return round.ServicePID(stateDir)
 }
 
 // WriteAtomic writes data to dir/name via a unique temporary file, Sync, Close,

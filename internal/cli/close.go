@@ -40,6 +40,7 @@ func runClose(c *Context) error {
 		Metrics: runMetricsInProcess(c.Env),
 		Stdout:  c.Env.Stdout,
 		Stderr:  c.Env.Stderr,
+		Hook:    c.Env.StartHook,
 	}
 	if _, err := closing.Run(context.Background(), c.Factory, opts); err != nil {
 		return Refuse("close: %v", err)

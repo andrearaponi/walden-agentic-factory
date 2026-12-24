@@ -141,13 +141,20 @@ func (f *Folder) recordedSettings() map[string]string {
 
 // ReadActiveChoice reads the stored choice of a factory folder.
 func ReadActiveChoice(factoryDir string) Active {
-	unreadable := func(cause string) Active {
-		return Active{State: ChoiceUnreadable, Cause: cause}
+	active, _ := readActiveChoice(factoryDir)
+	return active
+}
+
+// readActiveChoice reads the stored choice and returns the content of its file
+// too, when it has one that can be read.
+func readActiveChoice(factoryDir string) (Active, []byte) {
+	unreadable := func(cause string) (Active, []byte) {
+		return Active{State: ChoiceUnreadable, Cause: cause}, nil
 	}
 	dir := filepath.Join(factoryDir, "state", ChoiceDir)
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Active{State: ChoiceNeverStored}
+		return Active{State: ChoiceNeverStored}, nil
 	}
 	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		info, err = os.Stat(dir)
@@ -175,7 +182,7 @@ func ReadActiveChoice(factoryDir string) Active {
 	if err != nil {
 		return unreadable(err.Error())
 	}
-	return Active{State: ChoiceStored, Parts: parts}
+	return Active{State: ChoiceStored, Parts: parts}, content
 }
 
 // causeOf is the cause of a file error without the path of the file.
@@ -183,6 +190,10 @@ func causeOf(err error) string {
 	var pathError *fs.PathError
 	if errors.As(err, &pathError) {
 		return pathError.Err.Error()
+	}
+	var linkError *os.LinkError
+	if errors.As(err, &linkError) {
+		return linkError.Err.Error()
 	}
 	return err.Error()
 }
