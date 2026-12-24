@@ -2107,7 +2107,7 @@ func TestProgressR3AC6(t *testing.T) {
 	r.add("a", "")
 	for range 2 {
 		r.assign("a", "wf-impl", "design")
-		r.clock = r.clock.Add(100 * time.Second)
+		r.clock = r.clock.Add(100 * time.Second) // clock-bound
 		r.done("a", "design")
 	}
 	summed(r, "f0-item-0", "design: 2 times, 3 min")
