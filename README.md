@@ -197,7 +197,7 @@ bin/factory agents send orchestrator --text 'Read PLAN.md and start.'
 bin/factory agents read reviewer
 ```
 
-Each worker must report `idle` or `done` within 180 seconds. An open terminal alone does not mean the worker is ready. If startup fails, inspect the list and the worker's screen. Never retry an uncertain send or launch blindly. A person can watch a verified local address with `hc attach --observe <address>` on the same Core. Do not answer a worker's dialog for them.
+Each worker must report `idle` or `done` within 180 seconds. An open terminal alone does not mean the worker is ready. If startup fails, inspect the list and the worker's screen. Never retry an uncertain send or launch blindly. To watch a verified worker, a person asks with `bin/factory agents commands <name>`: the factory prepares the full `hc attach --observe` command in a private file and prints its path. Do not answer a worker's dialog for them.
 
 Use `bin/factory agents remove <name>` for a worker that has finished. Closing the round stops its watcher, not Core or its workers. See [Running the round](references/running.md) for recovery, hold and resume.
 

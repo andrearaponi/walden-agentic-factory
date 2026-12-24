@@ -240,12 +240,22 @@ func (r *Reducer) View(reg *round.Register) (Projection, error) {
 		m := view.members[name]
 		if r.filter.LaunchID != "" && l.ID != r.filter.LaunchID {
 			m = Member{Presence: Unavailable}
+			delete(view.conditions, name)
+			delete(view.conflicts, name)
 		}
 		if m.Presence == Absent {
 			if reason, ok := r.stopped[l.Address]; ok {
 				m.Presence = reason
+				if reason == Mismatch {
+					// The terminal left the filter, so nothing says what it is.
+					view.conditions[name] = Condition{State: Unverified, Word: "unknown"}
+				}
+				if reason != Absent {
+					delete(view.conflicts, name)
+				}
 			} else if !r.settled[l.ID] {
 				m.Presence = Pending
+				delete(view.conflicts, name)
 			}
 		}
 		view.members[name] = m

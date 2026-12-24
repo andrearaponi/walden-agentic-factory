@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
@@ -32,12 +33,44 @@ type Member struct {
 	TakenBy  string // the other live local owner of the name, if any
 }
 
+// State says what the record at a registered address is for its worker.
+type State uint8
+
+const (
+	NoState State = iota // no record to judge: unavailable, reserved or absent
+	Matching
+	Kept
+	Ended
+	Lost
+	Replaced
+	Unverified
+)
+
+// Condition is the one reading of a registered worker's own terminal. A
+// consumer never compares a PID, a label or a reason itself.
+type Condition struct {
+	State    State
+	Word     string // OSC root word of the program that the record describes
+	Finished bool
+	Keep     bool
+}
+
 // Projection contains no mutable terminal records. Its zero value means
 // unavailable, not an empty team. Publish it by value to other readers.
 type Projection struct {
 	members         map[string]Member
+	conditions      map[string]Condition
+	conflicts       map[string]string
 	coreID, roundID string
 }
+
+// Condition is the zero value for a name without a record to judge.
+func (p Projection) Condition(name string) Condition { return p.conditions[name] }
+
+// Conflict is the address of another live terminal that holds the name. It is
+// empty while the worker's own terminal is live, for a reserved launch and for
+// an own record that cannot be read. A finished record does not hold the name.
+func (p Projection) Conflict(name string) string { return p.conflicts[name] }
 
 // Matches verifies the source of a snapshot. Its per-member launch IDs
 // must still be checked against the current register by a delayed reader.
@@ -60,13 +93,16 @@ func (p Projection) Without(suspended map[string]bool) Projection {
 		return p
 	}
 	members := make(map[string]Member, len(p.members))
+	conditions, conflicts := maps.Clone(p.conditions), maps.Clone(p.conflicts)
 	for name, m := range p.members {
 		if suspended[m.LaunchID] {
 			m = Member{Presence: Unavailable, LaunchID: m.LaunchID, Address: m.Address}
+			delete(conditions, name)
+			delete(conflicts, name)
 		}
 		members[name] = m
 	}
-	p.members = members
+	p.members, p.conditions, p.conflicts = members, conditions, conflicts
 	return p
 }
 
@@ -80,14 +116,42 @@ func (p Projection) Member(name string) Member {
 	return Member{}
 }
 
-// binding matches the original program, including after a normal exit.
-// A kept terminal can acquire a new root without changing its address.
-func binding(root, roundID, name string, l round.Launch, t Terminal) bool {
-	return (l.Phase == round.Bound || l.Phase == round.Ready) && !t.Keep &&
+// matches compares every field of the registration except keep and the reason.
+func matches(root, roundID, name string, l round.Launch, t Terminal) bool {
+	return (l.Phase == round.Bound || l.Phase == round.Ready) &&
 		t.Name == name && t.Address == l.Address && t.PID != 0 &&
 		t.CWD == root && t.Program == l.Program && t.CreatedMS == l.CreatedMS && t.PID == l.PID &&
 		t.Labels[RoundLabel] == roundID && t.Labels[LaunchLabel] == l.ID &&
-		(t.State == "finished" || (t.State == "live" && t.Reason == ""))
+		(t.State == "finished" || t.State == "live")
+}
+
+// classify reads the record at a registered address. The first case decides.
+func classify(root, roundID, name string, l round.Launch, t Terminal) Condition {
+	c := Condition{Word: rootWord(t.Status), Finished: t.State == "finished", Keep: t.Keep}
+	same := matches(root, roundID, name, l, t)
+	switch {
+	case same && c.Finished:
+		c.State = Ended
+	case same && t.Reason == "" && !t.Keep:
+		c.State = Matching
+	case same && t.Reason == "":
+		c.State = Kept
+	case same && t.Reason != "spawn_pending":
+		c.State = Lost
+	case t.Labels[RoundLabel] == roundID && t.Labels[LaunchLabel] == l.ID && t.PID != 0 && t.PID != l.PID:
+		c.State = Replaced
+	default:
+		c.State = Unverified
+	}
+	return c
+}
+
+// binding matches the original program, including after a normal exit. A kept
+// terminal can acquire a new root without changing its address, so keep is
+// accepted only on the finished record of a registered launch.
+func binding(root, roundID, name string, l round.Launch, t Terminal) bool {
+	s := classify(root, roundID, name, l, t).State
+	return s == Matching || s == Ended
 }
 
 // Bind checks a launch reply or a unique recovery candidate against the
@@ -103,7 +167,8 @@ func Bind(coreID string, r *round.Register, name string, t Terminal, nowMS uint6
 	l.Phase = round.Bound
 	l.Address, l.CreatedMS, l.PID = t.Address, t.CreatedMS, t.PID
 	l.VerifiedMS = max(nowMS, t.CreatedMS)
-	if !binding(r.Root, r.RoundID, name, l, t) {
+	// A launch that is not registered yet gets no exception for keep.
+	if t.Keep || !binding(r.Root, r.RoundID, name, l, t) {
 		return round.Launch{}, ErrUnverified
 	}
 	return l, nil
@@ -140,7 +205,9 @@ func Project(coreID string, r *round.Register, snap Snapshot) (Projection, error
 	for _, addr := range snap.Invalid {
 		invalid[addr] = true
 	}
-	p := Projection{members: make(map[string]Member), coreID: coreID}
+	// The names of live terminals become conflicts, less the ones that the
+	// worker's own record explains.
+	p := Projection{members: make(map[string]Member), conditions: make(map[string]Condition), conflicts: maps.Clone(byName), coreID: coreID}
 	if r != nil {
 		p.roundID = r.RoundID
 	}
@@ -160,13 +227,21 @@ func Project(coreID string, r *round.Register, snap Snapshot) (Projection, error
 			m.Presence = Unavailable
 		case !found:
 			m.Presence = Absent
-		case !binding(r.Root, r.RoundID, name, l, t):
-			m.Presence = Mismatch
-		case t.State == "finished":
-			m.Presence = Finished
 		default:
-			m.Presence, m.Status, m.TakenBy = Live, rootWord(t.Status), ""
-			m.Turn, m.StatusMS = t.Turn, t.StatusMS
+			c := classify(r.Root, r.RoundID, name, l, t)
+			p.conditions[name] = c
+			switch c.State {
+			case Matching:
+				m.Presence, m.Status, m.TakenBy = Live, rootWord(t.Status), ""
+				m.Turn, m.StatusMS = t.Turn, t.StatusMS
+			case Ended:
+				m.Presence = Finished
+			default:
+				m.Presence = Mismatch
+			}
+		}
+		if l.Phase == round.Reserved || invalid[l.Address] || byName[name] == l.Address || found && t.State == "live" {
+			delete(p.conflicts, name)
 		}
 		p.members[name] = m
 	}
@@ -230,7 +305,10 @@ func (p *Target) Inspect(ctx context.Context) (Terminal, error) {
 		return Terminal{}, err
 	}
 	if !binding(r.Root, r.RoundID, p.name, p.launch, t) {
-		return Terminal{}, ErrUnverified
+		return Terminal{}, &OwnershipError{
+			Name: p.name, Address: p.launch.Address, Ready: p.launch.Phase == round.Ready,
+			Condition: classify(r.Root, r.RoundID, p.name, p.launch, t),
+		}
 	}
 	return t, nil
 }

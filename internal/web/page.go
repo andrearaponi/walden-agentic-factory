@@ -684,6 +684,9 @@ func renderAgents(found []status.Agent) string {
 		case "idle", "done":
 			kind, said = "free", st+" (free)"
 		}
+		if ag.Cause != "" {
+			kind, said = "off", st+": "+ag.Cause
+		}
 		if ag.TakenByPane != "" {
 			kind = "off"
 			said = fmt.Sprintf("not running: another agent has its name, in terminal %s", ag.TakenByPane)

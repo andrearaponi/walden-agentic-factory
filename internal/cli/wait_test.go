@@ -872,7 +872,7 @@ func TestWait_R6_AC3_StatusLine(t *testing.T) {
 	f.report("wf-reviewer", "idle", 101)
 	f.report("wf-tester", "unknown", 102)
 	unverified := f.rig.Records["wf-implementer"]
-	unverified.PID++
+	unverified.PID = 0
 	f.herdr.Set(unverified)
 	w := f.start(pOrch, "--limit", "60")
 	w.advance(time.Minute) // clock-bound

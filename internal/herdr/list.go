@@ -11,6 +11,20 @@ import (
 // single budget includes hello, the unfiltered local list and child cleanup.
 // A failed list is never an empty projection.
 func ReadProjection(parent context.Context, client Client, r *round.Register, limit time.Duration, after func(time.Duration) <-chan time.Time) (Projection, error) {
+	var pin string
+	if r != nil {
+		pin = r.CoreID
+	}
+	coreID, records, err := completeList(parent, client, pin, limit, after)
+	if err != nil {
+		return Projection{}, err
+	}
+	return Project(coreID, r, Snapshot{Terminals: records})
+}
+
+// completeList asks for every terminal on a connection of its own, within one
+// limit, and returns after that connection has been closed.
+func completeList(parent context.Context, client Client, coreID string, limit time.Duration, after func(time.Duration) <-chan time.Time) (string, []Terminal, error) {
 	if after == nil {
 		after = time.After
 	}
@@ -18,24 +32,26 @@ func ReadProjection(parent context.Context, client Client, r *round.Register, li
 	defer cancel()
 	late := after(limit)
 	type result struct {
-		view Projection
-		err  error
+		coreID  string
+		records []Terminal
+		err     error
 	}
 	done := make(chan result, 1)
 	go func() {
-		view, err := listProjection(ctx, client, r)
-		done <- result{view, err}
+		var res result
+		res.coreID, res.records, res.err = listOnce(ctx, client, coreID)
+		done <- res
 	}()
 	select {
 	case res := <-done:
 		// When the reply and deadline are both ready, the deadline wins.
 		select {
 		case <-late:
-			return Projection{}, context.DeadlineExceeded
+			return "", nil, context.DeadlineExceeded
 		case <-parent.Done():
-			return Projection{}, parent.Err()
+			return "", nil, parent.Err()
 		default:
-			return res.view, res.err
+			return res.coreID, res.records, res.err
 		}
 	case <-late:
 	case <-parent.Done():
@@ -43,24 +59,20 @@ func ReadProjection(parent context.Context, client Client, r *round.Register, li
 	cancel()
 	<-done
 	if parent.Err() != nil {
-		return Projection{}, parent.Err()
+		return "", nil, parent.Err()
 	}
-	return Projection{}, context.DeadlineExceeded
+	return "", nil, context.DeadlineExceeded
 }
 
-func listProjection(ctx context.Context, client Client, r *round.Register) (Projection, error) {
-	opts := OpenOptions{Required: []string{"terminal.list"}}
-	if r != nil {
-		opts.CoreID = r.CoreID
-	}
-	s, err := client.Open(ctx, opts)
+func listOnce(ctx context.Context, client Client, coreID string) (string, []Terminal, error) {
+	s, err := client.Open(ctx, OpenOptions{CoreID: coreID, Required: []string{"terminal.list"}})
 	if err != nil {
-		return Projection{}, err
+		return "", nil, err
 	}
 	defer s.Close()
 	records, err := s.List(ctx, true)
 	if err != nil {
-		return Projection{}, err
+		return "", nil, err
 	}
-	return Project(s.CoreID(), r, Snapshot{Terminals: records})
+	return s.CoreID(), records, nil
 }
