@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
@@ -263,16 +265,18 @@ func EmitLog(factoryDir string, log Log, stderr io.Writer) {
 
 // recording reports whether a line is to be written for factoryDir.
 //
-// A factory path that names a file is no round: it has no record that could
-// hold this command back, and no line can be written under it. The caller is
-// told so when its own environment has telemetry on, with or without a launch
-// ID. That permits nothing: no line is written and nothing is sent. A folder is
-// judged by its records as they are, damaged ones included.
+// A factory path that names a file, or lies below one, is no round: it has no
+// record that could hold this command back, and no line can be written under
+// it. The caller is told so when its own environment has telemetry on, with or
+// without a launch ID. That permits nothing: no line is written and nothing is
+// sent. A folder is judged by its records as they are, damaged ones included.
 func recording(factoryDir string, stderr io.Writer) bool {
 	absFactory, realFactory := resolveFactory(factoryDir)
 	folder := &round.Folder{Dir: absFactory, RealDir: realFactory}
+	// Only the path of the factory itself counts here, not one under it.
 	info, err := os.Stat(absFactory)
-	if err != nil || info.IsDir() {
+	below := errors.Is(err, syscall.ENOTDIR)
+	if !below && (err != nil || info.IsDir()) {
 		return folder.TelemetryEnabled()
 	}
 	if folder.TelemetrySettings(withoutLaunchID, false).Enabled() {

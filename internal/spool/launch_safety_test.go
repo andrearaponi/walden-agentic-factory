@@ -10,8 +10,9 @@ import (
 )
 
 // A worker's command is held back by a damaged record of a round, and says
-// nothing. A file given as the factory is no round: the command says that it
-// cannot write, unless its own environment has telemetry off.
+// nothing. A file given as the factory, or a path below one, is no round: the
+// command says that it cannot write, unless its own environment has telemetry
+// off.
 func TestLaunchSafetySpoolRoot(t *testing.T) {
 	write := func(t *testing.T, path, content string) {
 		t.Helper()
@@ -35,12 +36,15 @@ func TestLaunchSafetySpoolRoot(t *testing.T) {
 		launchID string
 		endpoint string
 		disabled string
+		below    string
 		warns    bool
 	}{
 		{name: "worker", launchID: "synthetic-launch", endpoint: "http://127.0.0.1:4318", warns: true},
 		{name: "no launch ID", endpoint: "http://127.0.0.1:4318", warns: true},
 		{name: "worker, empty endpoint", launchID: "synthetic-launch"},
 		{name: "worker, SDK disabled", launchID: "synthetic-launch", endpoint: "http://127.0.0.1:4318", disabled: "true"},
+		{name: "worker, below a file", launchID: "synthetic-launch", endpoint: "http://127.0.0.1:4318", below: "x", warns: true},
+		{name: "worker, below a file, empty endpoint", launchID: "synthetic-launch", below: "x"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -50,10 +54,10 @@ func TestLaunchSafetySpoolRoot(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "not-a-folder")
 			write(t, file, "x")
 
-			span, log := emit(file)
+			span, log := emit(filepath.Join(file, c.below))
 			for _, warning := range []string{span, log} {
 				if c.warns && (strings.Count(warning, "state/telemetry") != 1 || !strings.Contains(warning, "is not a directory")) {
-					t.Errorf("warning for a file as factory = %q", warning)
+					t.Errorf("warning for a factory that is no folder = %q", warning)
 				}
 				if !c.warns && warning != "" {
 					t.Errorf("telemetry off, yet: %q", warning)
