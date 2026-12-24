@@ -26,6 +26,26 @@ func Cause(name, address string, c Condition) string {
 	return ""
 }
 
+// ShortCause is Cause for a place that shows neither the name nor the address
+// of a worker. It is empty exactly when Cause is.
+func ShortCause(c Condition) string {
+	switch c.State {
+	case Kept:
+		return "keep is set on its terminal"
+	case Lost:
+		return "its program was lost"
+	case Replaced:
+		return "the program in its terminal is not the one that was registered"
+	case Unverified:
+		return "its terminal could not be verified"
+	case Ended:
+		if c.Keep {
+			return "its program has ended and the record is kept"
+		}
+	}
+	return ""
+}
+
 // reference is the command that writes the commands for a person. The texts
 // name it instead of a Core command, which holds only for one Core.
 func reference(name string) string { return "`bin/factory agents commands " + name + "`" }

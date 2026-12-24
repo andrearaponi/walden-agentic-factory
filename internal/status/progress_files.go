@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
@@ -26,7 +27,16 @@ var taskLine = regexp.MustCompile(`^(?:  )?- \[([ x])\] ([0-9]+\.|[0-9]+\.[0-9]+
 
 // progressFiles is what Progress reads from files.
 type progressFiles struct {
-	tasks map[string][]taskDoc // by item id, one for each repository
+	tasks    map[string][]taskDoc // by item id, one for each repository
+	commands []command            // the held locks of this factory, by name
+}
+
+// command is a command of this factory that holds an exclusive resource.
+type command struct {
+	resource string
+	item     string // the item in whose worktree it was started, or empty
+	since    time.Time
+	process  string // ProcessThere, ProcessGroup or ProcessUnknown
 }
 
 // taskDoc is the task document of an item in one repository.
@@ -44,9 +54,10 @@ type docTask struct {
 }
 
 // readProgressFiles reads the task documents of the items with a feature that
-// are in implementation, in review or ready.
-func readProgressFiles(factoryDir string, snap *round.Snapshot) progressFiles {
-	out := progressFiles{tasks: map[string][]taskDoc{}}
+// are in implementation, in review or ready, and the files of the held locks.
+func readProgressFiles(f *round.Folder, snap *round.Snapshot, lockDir string, locks []round.Lock) progressFiles {
+	factoryDir := f.Dir
+	out := progressFiles{tasks: map[string][]taskDoc{}, commands: readCommands(f, snap, lockDir, locks)}
 	if len(snap.Report.Problems) > 0 {
 		return out
 	}
@@ -60,6 +71,60 @@ func readProgressFiles(factoryDir string, snap *round.Snapshot) progressFiles {
 		}
 	}
 	return out
+}
+
+// readCommands is the held locks whose root file names this folder, compared
+// as whole paths after links are resolved.
+func readCommands(f *round.Folder, snap *round.Snapshot, lockDir string, locks []round.Lock) []command {
+	var out []command
+	for _, lk := range locks {
+		if lk.State != "held" {
+			continue
+		}
+		hold, ok := round.ReadHold(lockDir, lk.Name)
+		if !ok || hold.Root == "" || realPath(hold.Root) != realPath(f.Dir) {
+			continue
+		}
+		c := command{resource: lk.Name, since: hold.Since, process: ProcessUnknown}
+		switch {
+		case hold.PID > 0 && round.ProcessAlive(hold.PID):
+			c.process = ProcessThere
+		case hold.Group > 0 && round.ProcessGroupAlive(hold.Group):
+			c.process = ProcessGroup
+		}
+		if len(snap.Report.Problems) == 0 {
+			c.item = itemOfWorktree(f.Dir, snap, hold.Worktree)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// itemOfWorktree is the first item, not dropped, that has the worktree.
+func itemOfWorktree(factoryDir string, snap *round.Snapshot, worktree string) string {
+	if worktree == "" {
+		return ""
+	}
+	want := realPath(worktree)
+	for _, it := range snap.State.Items {
+		if it.Dropped {
+			continue
+		}
+		for _, wt := range it.Worktrees {
+			if realPath(resolveWorktreePath(factoryDir, wt.Path)) == want {
+				return it.ID
+			}
+		}
+	}
+	return ""
+}
+
+// realPath is the path with its links resolved, or as it is.
+func realPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 // taskDocument is the tasks of the feature in the worktree. It is false when the

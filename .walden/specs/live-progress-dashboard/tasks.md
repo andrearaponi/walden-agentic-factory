@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-24T15:09:50Z
-last_modified: 2026-12-24T15:22:03Z
+last_modified: 2026-12-24T15:28:14Z
 approved_fingerprint: sha256:98d7c0d80d384fc902fdb80d3e32c52a1a51ce33ea4de59a54bcb75043fc9e08
 source_design_approved_at: 2026-12-24T14:39:24Z
 source_design_fingerprint: sha256:2238a1af2d7e3a61783516af9b0d5905f5d6933bb464ce05639121a8f083bb14
@@ -91,7 +91,7 @@ The approved requirements hold the words and the numbers of every check, and the
       expect_output: "--- PASS: TestProgressTaskFile ("
       covers: ["R1.AC5", "R1.AC6", "NFR2"]
 
-- [ ] 3. Show who acts now and what is in the way
+- [x] 3. Show who acts now and what is in the way
   - Requirements: `R2.AC1`, `R2.AC2`, `R2.AC3`, `R2.AC4`, `R2.AC5`, `R2.AC6`, `R3.AC7`, `NFR4`, `C2`
   - Design: Agents and background commands, States, owners and obstacles, The page
   - Add `ShortCause` to `internal/herdr/explain.go` and copy it into `Agent` in `internal/status/core.go`. Add `ReadHold` to `internal/round/locks.go`, as point 6 has it. Add the rows To answer, Working now, Background and In the way, the table Open steps with its first two columns, and the name of who can move an item on.

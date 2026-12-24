@@ -5,18 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
@@ -963,5 +966,607 @@ func TestProgressR1AC6(t *testing.T) {
 	}
 	if !strings.Contains(page, "tasks in app: unknown") {
 		t.Error("the pipe is not unknown")
+	}
+}
+
+// The rest of the helpers and the tests of who acts and what is in the way.
+
+// openRows is the rows of the table of open steps: the step, then the holder.
+func openRows(page string) [][2]string {
+	var out [][2]string
+	for _, m := range openRow.FindAllStringSubmatch(progressSection(page), -1) {
+		out = append(out, [2]string{words(m[1]), words(m[2])})
+	}
+	return out
+}
+
+var (
+	openRow   = regexp.MustCompile(`(?s)<tr><td data-label="Step">(.*?)</td><td data-label="Holder">(.*?)</td>`)
+	agentSaid = regexp.MustCompile(`(?s)<li class="[^"]*"><b>(.*?)</b> <span>.*?</span> <span class="st">(.*?)</span></li>`)
+)
+
+func wantOpen(t *testing.T, page string, want ...[2]string) {
+	t.Helper()
+	if got := openRows(page); !slices.Equal(got, want) {
+		t.Errorf("open steps:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+// moverLines is the lines of an item that say who can move it on, or why
+// nobody is named.
+func moverLines(t *testing.T, page, item string) []string {
+	t.Helper()
+	row := itemRows(t, page)[item]
+	if row == nil {
+		t.Fatalf("no row of %s", item)
+	}
+	var out []string
+	for _, line := range row.more {
+		if strings.HasPrefix(line, "can move it on: ") || strings.HasPrefix(line, "nobody is named: ") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// change edits the record that Core has for the agent.
+func (r *progressRound) change(name string, edit func(*herdr.Terminal)) {
+	r.t.Helper()
+	record, ok := r.team.Records[name]
+	if !ok {
+		r.t.Fatalf("no agent %s", name)
+	}
+	record.Labels = maps.Clone(record.Labels)
+	edit(&record)
+	r.team.Core.Set(record)
+}
+
+// noCore makes Core answer for another one, so that the reading has no state.
+func (r *progressRound) noCore() { r.team.Core = herdrtest.NewCore("two") }
+
+func TestProgressR2AC1(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ask  func(*progressRound)
+		want string
+	}{
+		{"both", func(r *progressRound) {
+			r.ask(40, "a", "operator", true, "Which one?")
+			r.ask(76, "", "assistant", true, "And this?")
+		}, "for the operator: 40; for the assistant: 76"},
+		{"the operator alone", func(r *progressRound) {
+			r.ask(40, "a", "operator", true, "Which one?")
+		}, "for the operator: 40"},
+		{"the assistant alone", func(r *progressRound) {
+			r.ask(76, "", "assistant", true, "And this?")
+		}, "the operator has nothing to answer; for the assistant: 76 (the title and the lamp count these too)"},
+		{"none", func(r *progressRound) {
+			r.ask(3, "a", "operator", false, "No need to wait?")
+		}, "nobody has a blocking question to answer"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			build := func() *progressRound {
+				r := newProgressRound(t)
+				r.add("a", "")
+				c.ask(r)
+				return r
+			}
+			one, two := build(), build()
+			for _, rounds := range [][]*progressRound{{one}, {one, two}} {
+				with, without := pageOf(t, true, rounds...), pageOf(t, false, rounds...)
+				wantFact(t, with, "To answer", c.want)
+				// The title, the lamp, the counts and the section of the
+				// questions are what they are without Progress.
+				for _, part := range []*regexp.Regexp{pageTitle, pagePlate, pageCounts, pageQuestions} {
+					got, want := part.FindAllString(with, -1), part.FindAllString(without, -1)
+					if len(want) == 0 || !slices.Equal(got, want) {
+						t.Errorf("%s:\n%q\nwithout Progress:\n%q", part, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+var (
+	pageTitle     = regexp.MustCompile(`(?s)<title>.*?</title>`)
+	pagePlate     = regexp.MustCompile(`(?s)<header class="plate">.*?</header>`)
+	pageCounts    = regexp.MustCompile(`(?s)<ul class="counts">.*?</ul>`)
+	pageQuestions = regexp.MustCompile(`(?s)<h3>Waiting on you</h3>.*?</section>`)
+)
+
+func TestProgressR2AC2(t *testing.T) {
+	foreign := herdr.Terminal{Name: "wf-spec", Address: "t9", State: "live", Status: "working", PID: 7, CreatedMS: 1}
+	ended := func(x *herdr.Terminal) { x.State, x.Status, x.FinishedMS = "finished", "", 500 }
+	say := func(word string) func(*progressRound) {
+		return func(r *progressRound) { r.report("wf-spec", word) }
+	}
+	change := func(edit func(*herdr.Terminal)) func(*progressRound) {
+		return func(r *progressRound) {
+			r.report("wf-spec", "working")
+			r.change("wf-spec", edit)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		core    func(*progressRound)
+		holding string
+		said    string // the first word of the Agents section, or all of it
+		refused bool
+	}{
+		{"working", say("working"), "working", "working", false},
+		{"free", say("idle"), "free", "idle (free)", false},
+		{"done", say("done"), "free", "done (free)", false},
+		{"blocked", say("blocked"), "blocked", "blocked", false},
+		{"error", say("error"), "error", "error", false},
+		{"unknown", say("unknown"), "unknown", "unknown", false},
+		{"kept", change(func(x *herdr.Terminal) { x.Keep = true }),
+			"?: keep is set on its terminal", "?: keep is set", true},
+		{"lost", change(func(x *herdr.Terminal) { x.Reason = "signaled" }),
+			"not running: its program was lost", "not running: the program of wf-spec", true},
+		{"replaced", change(func(x *herdr.Terminal) { x.PID = 999 }),
+			"not running: the program in its terminal is not the one that was registered",
+			"not running: the program in the terminal", true},
+		{"unverified", change(func(x *herdr.Terminal) { x.PID = 0 }),
+			"?: its terminal could not be verified", "?: the terminal", true},
+		{"ended and kept", change(func(x *herdr.Terminal) { ended(x); x.Keep = true }),
+			"not running: its program has ended and the record is kept",
+			"not running: the program of wf-spec has ended", true},
+		{"name taken", func(r *progressRound) {
+			r.change("wf-spec", ended)
+			r.team.Core.Set(foreign)
+		}, "not running: another agent has its name", "not running: another agent has its name", true},
+		{"ended", func(r *progressRound) { r.change("wf-spec", ended) }, "not running", "not running", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			r.add("a", "")
+			r.assign("a", "wf-spec", "design")
+			c.core(r)
+			page := r.page()
+			wantOpen(t, page, [2]string{"a: design, open", "wf-spec, " + c.holding})
+			said := ""
+			for _, m := range agentSaid.FindAllStringSubmatch(page, -1) {
+				if words(m[1]) == "wf-spec" {
+					said = words(m[2])
+				}
+			}
+			if !strings.HasPrefix(said, c.said) {
+				t.Errorf("the Agents section says %q", said)
+			}
+			section := words(progressSection(page))
+			if c.refused {
+				if _, cell, _ := strings.Cut(openRows(page)[0][1], ", "); strings.Contains(cell, "working") {
+					t.Errorf("a refused holder is working: %q", cell)
+				}
+				if strings.Contains(facts(page)["Working now"], "wf-spec") {
+					t.Errorf("a refused holder works: %q", facts(page)["Working now"])
+				}
+			}
+			for _, address := range []string{r.address("wf-spec"), "t9"} {
+				if regexp.MustCompile(`\b` + address + `\b`).MatchString(section) {
+					t.Errorf("Progress has the address %s: %s", address, section)
+				}
+			}
+		})
+	}
+	t.Run("Core not reachable", func(t *testing.T) {
+		r := newProgressRound(t)
+		r.add("a", "")
+		r.assign("a", "wf-spec", "design")
+		r.report("wf-spec", "working")
+		r.noCore()
+		wantOpen(t, r.page(), [2]string{"a: design, open", "wf-spec, unknown"})
+	})
+}
+
+func TestProgressR2AC3(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("A", "")
+	r.add("B", "")
+	r.assign("A", "wf-impl", "implementation")
+	r.block("A", "implementation", "no tool")
+	r.assign("B", "wf-impl", "design")
+	r.assign("", "wf-tester", "verify")
+	r.report("wf-impl", "working")
+	r.report("wf-tester", "working")
+	r.report("wf-spec", "working")
+	page := r.page()
+	wantFact(t, page, "Working now",
+		"wf-spec: no open step; wf-impl: A implementation (blocked), B design; wf-tester: round step verify")
+	if strings.Contains(facts(page)["Working now"], "wf-rev") {
+		t.Error("a free holder is there")
+	}
+
+	r = newProgressRound(t)
+	wantFact(t, r.page(), "Working now", "nobody is working")
+	r.report("wf-impl", "unknown")
+	wantFact(t, r.page(), "Working now", "the state of 1 agent is unknown")
+	r.report("wf-rev", "unknown")
+	wantFact(t, r.page(), "Working now", "the state of 2 agents is unknown")
+	r.report("wf-spec", "working")
+	wantFact(t, r.page(), "Working now", "wf-spec: no open step; the state of 2 agents is unknown")
+
+	// A kept worker that Core reports working is one whose state is not known.
+	r = newProgressRound(t)
+	r.report("wf-impl", "working")
+	r.change("wf-impl", func(x *herdr.Terminal) { x.Keep = true })
+	wantFact(t, r.page(), "Working now", "the state of 1 agent is unknown")
+
+	r.noCore()
+	got := facts(r.page())["Working now"]
+	if got != "who works is unknown: Core cannot be reached" || strings.Contains(got, "nobody") {
+		t.Errorf("without Core: %q", got)
+	}
+}
+
+// lock writes the files of a held lock of the round. A file whose content is
+// empty is left out.
+func (r *progressRound) lock(name string, files map[string]string) {
+	r.t.Helper()
+	dir := filepath.Join(r.locks, name+".lock")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	for file, content := range files {
+		if content != "" {
+			r.write(filepath.Join(dir, file), content)
+		}
+	}
+}
+
+// held is the files of a lock of this round, taken minutes before the reading.
+func (r *progressRound) held(pid, group, minutes int, worktree string) map[string]string {
+	at := r.now.Add(-time.Duration(minutes) * time.Minute).UTC().Format("2006-01-02T15:04:05Z") // clock-bound
+	files := map[string]string{
+		"owner": fmt.Sprintf("%d %s %s make test\n", pid, at, worktree),
+		"root":  r.dir + "\n",
+		"head":  worktree + "\n0123456789\n",
+	}
+	if group != 0 {
+		files["group"] = fmt.Sprintf("%d\n", group)
+	}
+	return files
+}
+
+func TestProgressR2AC4(t *testing.T) {
+	// The group of this test is written into a lock. A group of 1 would mean
+	// every process, so the test does not go on with it.
+	group := syscall.Getpgrp()
+	if group <= 1 {
+		t.Fatalf("the process group of the test is %d", group)
+	}
+	// nowhere is a number that no system gives to a process or a group.
+	const nowhere = 2147483647
+	pid := os.Getpid()
+	r := newProgressRound(t)
+	r.add("a", "")
+	worktree := r.at("wt", "app", "a")
+	outside := t.TempDir()
+	for _, folder := range []string{worktree, outside} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantFact(t, r.page(), "Background", "none")
+
+	background := func() string {
+		t.Helper()
+		page := r.page()
+		wantFact(t, page, "Working now", "nobody is working")
+		got := facts(page)["Background"]
+		for _, word := range []string{"ended", "finished", "advanc", "progress", strconv.Itoa(nowhere)} {
+			if strings.Contains(got, word) {
+				t.Errorf("Background says %q: %q", word, got)
+			}
+		}
+		return got
+	}
+	want := func(words string) {
+		t.Helper()
+		if got := background(); got != words {
+			t.Errorf("Background:\n%q\nwant:\n%q", got, words)
+		}
+	}
+	const (
+		there   = "the process that holds the lock is there"
+		grouped = "the process that holds the lock is gone, and something that the command started still runs"
+		unknown = "whether the command still runs is unknown"
+	)
+
+	r.lock("heavy", r.held(pid, group, 44, worktree))
+	want("a command holds heavy for 44 min, in the worktree of a: " + there)
+	r.lock("heavy", r.held(pid, group, 44, outside))
+	want("a command holds heavy for 44 min: " + there)
+	r.lock("heavy", r.held(nowhere, group, 90, outside))
+	want("a command holds heavy for 1 h 30 min: " + grouped)
+	r.lock("heavy", r.held(nowhere, nowhere, 44, outside))
+	want("a command holds heavy for 44 min: " + unknown)
+	if err := os.Remove(filepath.Join(r.locks, "heavy.lock", "group")); err != nil {
+		t.Fatal(err)
+	}
+	want("a command holds heavy for 44 min: " + unknown)
+
+	noTime := r.held(pid, 0, 0, outside)
+	noTime["owner"] = fmt.Sprintf("%d lately %s make test\n", pid, outside)
+	r.lock("heavy", noTime)
+	want("a command holds heavy for an unknown time: " + there)
+
+	// Locks that are not of this round, or are not held.
+	longer := r.held(pid, 0, 5, outside)
+	longer["root"] = r.dir + "-two\n"
+	r.lock("longer", longer)
+	rootless := r.held(pid, 0, 5, outside)
+	rootless["root"] = ""
+	r.lock("rootless", rootless)
+	r.lock("spoiled", r.held(pid, 0, 5, outside))
+	r.write(filepath.Join(r.locks, "spoiled.dirty"), "left by a command\n")
+	want("a command holds heavy for an unknown time: " + there)
+
+	// A link to the folder is the folder.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(r.dir, link); err != nil {
+		t.Fatal(err)
+	}
+	linked := r.held(pid, 0, 7, outside)
+	linked["root"] = link + "\n"
+	r.lock("second", linked)
+	want("a command holds heavy for an unknown time: " + there + "; a command holds second for 7 min: " + there)
+}
+
+func TestProgressR2AC5(t *testing.T) {
+	step := func(to, step string) func(*progressRound) {
+		return func(r *progressRound) { r.assign("A", to, step) }
+	}
+	asked := func(audience string, before func(*progressRound)) func(*progressRound) {
+		return func(r *progressRound) {
+			if before != nil {
+				before(r)
+			}
+			r.ask(40, "A", audience, true, "SECRET-QUESTION?")
+		}
+	}
+	noOpen := func(r *progressRound) { r.step("A", "design", 5) }
+	stopped := func(r *progressRound) {
+		r.assign("A", "wf-impl", "implementation")
+		r.block("A", "implementation", "SECRET-REASON")
+		r.add("B", "")
+		r.assign("B", "wf-impl", "design")
+		r.report("wf-impl", "working")
+	}
+	free := step("wf-spec", "design")
+	working := func(r *progressRound) {
+		r.assign("A", "wf-spec", "design")
+		r.report("wf-spec", "working")
+	}
+	requested := func(r *progressRound) {
+		r.step("A", "implementation", 5)
+		r.request("A", "app")
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(*progressRound)
+		want  string // empty: nobody is named and nothing is said
+	}{
+		{"blocked, its holder elsewhere", stopped, "can move it on: orchestrator"},
+		{"next step not given", noOpen, "can move it on: orchestrator"},
+		{"merge requested", requested, "can move it on: assistant"},
+		{"open step, free holder", free, "can move it on: wf-spec (free)"},
+		{"open step, working holder", working, ""},
+		{"not started", func(*progressRound) {}, ""},
+		{"queued, question to the operator", asked("operator", nil), "can move it on: operator"},
+		{"queued, question to the assistant", asked("assistant", nil), "can move it on: assistant"},
+		{"no open step, question", asked("operator", noOpen), "can move it on: operator"},
+		{"blocked, question", asked("assistant", stopped), "can move it on: assistant"},
+		{"working holder, question", asked("operator", working), "can move it on: operator, wf-spec (working)"},
+		{"free holder, question", asked("operator", free), "can move it on: operator, wf-spec (free)"},
+		{"merge requested, question", asked("operator", requested), "can move it on: assistant, operator"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			r.add("A", "")
+			c.setup(r)
+			page := r.page()
+			var want []string
+			if c.want != "" {
+				want = []string{c.want}
+			}
+			if got := moverLines(t, page, "A"); !slices.Equal(got, want) {
+				t.Errorf("movers %q, want %q", got, want)
+			}
+			row := itemRows(t, page)["A"]
+			if added := strings.Join(row.more, " ") + progressSection(page); strings.Contains(added, "SECRET") {
+				t.Errorf("the added rows repeat a text: %s", added)
+			}
+		})
+	}
+
+	// An item that is not left names nobody.
+	r := newProgressRound(t)
+	r.add("A", "")
+	r.step("A", "implementation", 5)
+	r.merge("A", "app")
+	if got := moverLines(t, r.page(), "A"); got != nil {
+		t.Errorf("integrated: %q", got)
+	}
+
+	// At rest nobody is named.
+	for _, rest := range []struct {
+		name, want string
+		stop       func(*progressRound)
+	}{
+		{"held", "nobody is named: the round is paused", func(r *progressRound) {
+			r.put("assistant", "round.hold", "", nil, "SECRET-PAUSE")
+		}},
+		{"closed", "nobody is named: the round is closed", func(r *progressRound) {
+			r.write(r.at("state", "closed"), "closed\n")
+		}},
+	} {
+		t.Run(rest.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			r.add("A", "")
+			r.assign("A", "wf-impl", "implementation")
+			r.block("A", "implementation", "SECRET-REASON")
+			rest.stop(r)
+			page := r.page()
+			if got := moverLines(t, page, "A"); !slices.Equal(got, []string{rest.want}) {
+				t.Errorf("movers %q", got)
+			}
+			if strings.Contains(progressSection(page), "SECRET") {
+				t.Error("Progress repeats a reason")
+			}
+		})
+	}
+}
+
+func TestProgressR2AC6(t *testing.T) {
+	r := newProgressRound(t)
+	if err := os.Remove(r.locks); err != nil {
+		t.Fatal(err)
+	}
+	wantFact(t, r.page(), "Background", "none")
+
+	const unknown = "unknown: the lock folder cannot be listed"
+	r.write(r.locks, "a file\n")
+	wantFact(t, r.page(), "Background", unknown)
+
+	if err := os.Remove(r.locks); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(r.locks, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(r.locks, 0o755) })
+	if _, err := os.ReadDir(r.locks); err == nil {
+		t.Log("the folder without permission can be read (root): not checked")
+		return
+	}
+	wantFact(t, r.page(), "Background", unknown)
+}
+
+func TestProgressR3AC7(t *testing.T) {
+	const nothing = "nothing is known to hold it up"
+	hold := func(r *progressRound) {
+		r.put("assistant", "round.hold", "", nil, "night")
+	}
+	// integrated makes an item that has nothing left to do.
+	integrated := func(r *progressRound, id string) {
+		r.add(id, "")
+		r.step(id, "implementation", 5)
+		r.merge(id, "app")
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(*progressRound)
+		want  string
+	}{
+		{"nothing", func(r *progressRound) {
+			r.add("a", "")
+			r.assign("a", "wf-impl", "design")
+		}, nothing},
+		{"a question of the operator", func(r *progressRound) {
+			r.add("a", "")
+			r.assign("a", "wf-impl", "design")
+			r.ask(40, "a", "operator", true, "Which?")
+		}, "question 40 for the operator is open (a)"},
+		{"a question of the round", func(r *progressRound) {
+			r.ask(40, "", "assistant", true, "Which?")
+		}, "question 40 for the assistant is open"},
+		{"a blocked step", func(r *progressRound) {
+			r.add("a", "")
+			r.assign("a", "wf-impl", "implementation")
+			r.block("a", "implementation", "SECRET")
+		}, "implementation of a is blocked; the orchestrator can move it on"},
+		{"a paused step", func(r *progressRound) {
+			r.add("a", "")
+			r.assign("a", "wf-impl", "design")
+			r.put("wf-impl", "step.paused", "a", map[string]any{"step": "design", "commits": map[string]string{"app": progressCommit}}, "")
+		}, "design of a is paused; the orchestrator can move it on"},
+		{"an item not started", func(r *progressRound) {
+			r.add("a", "")
+		}, "a has not started"},
+		{"several, a step that stopped before the question", func(r *progressRound) {
+			r.add("waits", "")
+			r.add("stops", "")
+			r.add("asks", "")
+			r.assign("stops", "wf-impl", "implementation")
+			r.block("stops", "implementation", "SECRET")
+			r.ask(40, "asks", "operator", true, "Which?")
+		}, "question 40 for the operator is open (asks); and 2 more"},
+		{"a blocked and a queued item with a question each", func(r *progressRound) {
+			r.add("A", "")
+			r.add("Q", "")
+			r.assign("A", "wf-impl", "implementation")
+			r.block("A", "implementation", "SECRET")
+			r.ask(40, "A", "operator", true, "Which?")
+			r.ask(41, "Q", "operator", true, "And?")
+		}, "question 40 for the operator is open (A); and 1 more"},
+		{"held", func(r *progressRound) {
+			r.add("a", "")
+			r.assign("a", "wf-impl", "implementation")
+			r.block("a", "implementation", "SECRET")
+			hold(r)
+		}, "implementation of a is blocked; the round is paused"},
+		{"held, nothing", func(r *progressRound) { hold(r) }, nothing + "; the round is paused"},
+		{"a blocked test after the last merge", func(r *progressRound) {
+			integrated(r, "a")
+			r.assign("", "wf-tester", "test")
+			r.put("wf-tester", "step.blocked", "", map[string]any{"step": "test", "reason": "SECRET"}, "")
+		}, "the round step test is blocked; the assistant can move it on"},
+		{"a blocked verify after the last merge", func(r *progressRound) {
+			integrated(r, "a")
+			r.assign("", "wf-tester", "verify")
+			r.put("wf-tester", "step.blocked", "", map[string]any{"step": "verify", "reason": "SECRET"}, "")
+		}, "the round step verify is blocked; the orchestrator can move it on"},
+		{"a question after the last merge", func(r *progressRound) {
+			integrated(r, "a")
+			r.ask(40, "", "operator", true, "Which?")
+		}, "question 40 for the operator is open"},
+		{"the round steps closed", func(r *progressRound) {
+			integrated(r, "a")
+			for _, step := range []string{"integration", "test", "verify"} {
+				r.assign("", "wf-tester", step)
+				r.put("wf-tester", "step.done", "", map[string]any{"step": step}, "2 tests failed")
+			}
+		}, "the three steps of the round are closed; the log does not know whether they passed or have to run again, " +
+			"and the delivery is still to come"},
+		{"two round steps closed", func(r *progressRound) {
+			integrated(r, "a")
+			for _, step := range []string{"integration", "test"} {
+				r.assign("", "wf-tester", step)
+				r.put("wf-tester", "step.done", "", map[string]any{"step": step}, "")
+			}
+		}, nothing},
+		{"a merge requested only", func(r *progressRound) {
+			r.add("a", "")
+			r.step("a", "implementation", 5)
+			r.request("a", "app")
+		}, nothing},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			c.setup(r)
+			page := r.page()
+			wantFact(t, page, "In the way", c.want)
+			if c.name == "a merge requested only" {
+				if got := moverLines(t, page, "a"); !slices.Equal(got, []string{"can move it on: assistant"}) {
+					t.Errorf("movers %q", got)
+				}
+			}
+		})
+	}
+
+	// Once the round is delivered or closed there is no such row.
+	r := newProgressRound(t)
+	integrated(r, "a")
+	r.deliver()
+	if got, there := facts(r.page())["In the way"]; there {
+		t.Errorf("delivered: %q", got)
+	}
+	r = newProgressRound(t)
+	r.add("a", "")
+	r.write(r.at("state", "closed"), "closed\n")
+	if got, there := facts(r.page())["In the way"]; there {
+		t.Errorf("closed: %q", got)
 	}
 }

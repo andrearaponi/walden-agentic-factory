@@ -240,6 +240,15 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 }
 .progress dt{font-size:var(--micro);font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-mute)}
 .progress dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.progress table{margin-top:.95rem}
+.progress caption{
+  text-align:left;padding-bottom:.45rem;font-family:var(--mono);font-size:var(--micro);font-weight:700;
+  text-transform:uppercase;letter-spacing:.14em;color:var(--pine-deep)
+}
+.progress th:nth-child(1){width:18%}
+.progress th:nth-child(2){width:26%}
+.progress td{padding:.25rem .9rem .25rem 0}
+.progress .none{margin-top:.7rem}
 .now{display:block;margin-top:.2rem;font-family:var(--mono);font-size:var(--micro);color:var(--pine-deep);overflow-wrap:anywhere}
 tr:has(+tr.more) td{border-bottom:0;padding-bottom:.2rem}
 tr.more td{padding-top:0;font-size:.76rem;overflow-wrap:anywhere}
@@ -276,6 +285,8 @@ tr.more td{padding-top:0;font-size:.76rem;overflow-wrap:anywhere}
 }
 @media (min-width:1025px){.progress .facts{columns:2;column-gap:2.4rem}}
 @media (max-width:64rem){
+  .progress caption{display:block}
+  .progress td{padding:.14rem 0}
   tr:has(+tr.more){border-bottom:0;padding-bottom:0}
   tr.more{padding-top:0}
 }

@@ -45,7 +45,8 @@ func (d *Data) coreAgents(ctx context.Context, f *round.Folder, team []round.Tea
 				a.Status, a.TakenByPane = "not running", p.Conflict(row.Name)
 				d.Attention = append(d.Attention, fmt.Sprintf("%s: another terminal has this name; it is not this factory's", a.Name))
 			case cause != "":
-				a.Cause, a.Word, a.condition, a.ready = cause, c.Word, c, l.Phase == round.Ready
+				a.Cause, a.ShortCause, a.Word = cause, herdr.ShortCause(c), c.Word
+				a.condition, a.ready = c, l.Phase == round.Ready
 				if c.State != herdr.Kept && c.State != herdr.Unverified {
 					a.Status = "not running"
 				}

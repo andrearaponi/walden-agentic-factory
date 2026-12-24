@@ -5,6 +5,7 @@ package web
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
@@ -22,8 +23,39 @@ func renderProgress(p *status.Progress) string {
 	for _, row := range progressRows(p) {
 		fmt.Fprintf(&b, `<div><dt>%s</dt><dd>%s</dd></div>`, row.name, row.words)
 	}
-	b.WriteString(`</dl></section>`)
+	b.WriteString(`</dl>`)
+	if !p.Damaged {
+		b.WriteString(renderOpenSteps(p.OpenSteps))
+	}
+	b.WriteString(`</section>`)
 	return b.String()
+}
+
+// renderOpenSteps is the table of the open steps.
+func renderOpenSteps(steps []status.OpenStep) string {
+	if len(steps) == 0 {
+		return `<p class="none">No step is open.</p>`
+	}
+	var b strings.Builder
+	b.WriteString(`<table><caption>Open steps</caption><thead><tr><th scope="col">Step and item</th>` +
+		`<th scope="col">Holder and state</th></tr></thead><tbody>`)
+	for _, s := range steps {
+		of := "round"
+		if s.Item != "" {
+			of = s.Item
+		}
+		fmt.Fprintf(&b, `<tr><td data-label="Step"><b>%s</b>: %s, %s</td><td data-label="Holder">%s, %s</td></tr>`,
+			esc(of), esc(stepName(s.StepRef)), esc(s.State), esc(s.Holder), esc(s.Holding))
+	}
+	b.WriteString(`</tbody></table>`)
+	return b.String()
+}
+
+func stepName(s status.StepRef) string {
+	if s.On != "" {
+		return s.Step + " of " + s.On
+	}
+	return s.Step
 }
 
 func progressRows(p *status.Progress) []progressRow {
@@ -34,10 +66,145 @@ func progressRows(p *status.Progress) []progressRow {
 	for i, r := range p.Rounds {
 		rounds[i] = esc(r.Step + " " + r.State)
 	}
-	return []progressRow{
+	rows := []progressRow{
 		{"Items", itemCountWords(p.Items)},
 		{"Round steps", strings.Join(rounds, "; ")},
+		{"To answer", answerWords(p.Answers)},
+		{"Working now", workingWords(p)},
+		{"Background", commandWords(p)},
 	}
+	if p.InTheWay != nil {
+		rows = append(rows, progressRow{"In the way", obstacleWords(p)})
+	}
+	return rows
+}
+
+func answerWords(a status.Answers) string {
+	numbers := func(found []int) string {
+		out := make([]string, len(found))
+		for i, n := range found {
+			out[i] = strconv.Itoa(n)
+		}
+		return strings.Join(out, ", ")
+	}
+	switch {
+	case len(a.Operator)+len(a.Assistant) == 0:
+		return "nobody has a blocking question to answer"
+	case len(a.Operator) == 0:
+		return "the operator has nothing to answer; for the assistant: " + numbers(a.Assistant) +
+			" (the title and the lamp count these too)"
+	case len(a.Assistant) == 0:
+		return "for the operator: " + numbers(a.Operator)
+	}
+	return "for the operator: " + numbers(a.Operator) + "; for the assistant: " + numbers(a.Assistant)
+}
+
+func workingWords(p *status.Progress) string {
+	if !p.Core {
+		return "who works is unknown: Core cannot be reached"
+	}
+	var out []string
+	for _, a := range p.Working {
+		steps := make([]string, len(a.Steps))
+		for i, s := range a.Steps {
+			steps[i] = "round step " + stepName(s)
+			if s.Item != "" {
+				steps[i] = s.Item + " " + stepName(s)
+			}
+			if s.State != "open" {
+				steps[i] += " (" + s.State + ")"
+			}
+		}
+		held := "no open step"
+		if len(steps) > 0 {
+			held = strings.Join(steps, ", ")
+		}
+		out = append(out, esc(a.Name+": "+held))
+	}
+	switch {
+	case p.NotKnown == 1:
+		out = append(out, "the state of 1 agent is unknown")
+	case p.NotKnown > 1:
+		out = append(out, fmt.Sprintf("the state of %d agents is unknown", p.NotKnown))
+	case len(out) == 0:
+		return "nobody is working"
+	}
+	return strings.Join(out, "; ")
+}
+
+// processWords says what is known about the processes of a command. None of
+// them says that the command has ended.
+var processWords = map[string]string{
+	status.ProcessThere:   "the process that holds the lock is there",
+	status.ProcessGroup:   "the process that holds the lock is gone, and something that the command started still runs",
+	status.ProcessUnknown: "whether the command still runs is unknown",
+}
+
+func commandWords(p *status.Progress) string {
+	if p.CommandsUnknown {
+		return "unknown: the lock folder cannot be listed"
+	}
+	if len(p.Commands) == 0 {
+		return "none"
+	}
+	out := make([]string, len(p.Commands))
+	for i, c := range p.Commands {
+		age := "an unknown time"
+		if c.Aged {
+			age = spanWords(c.Minutes)
+		}
+		words := fmt.Sprintf("a command holds %s for %s", c.Resource, age)
+		if c.Item != "" {
+			words += ", in the worktree of " + c.Item
+		}
+		out[i] = esc(words + ": " + processWords[c.Process])
+	}
+	return strings.Join(out, "; ")
+}
+
+// spanWords is a number of minutes as hours and minutes.
+func spanWords(minutes int) string {
+	switch hours, rest := minutes/60, minutes%60; {
+	case hours == 0:
+		return fmt.Sprintf("%d min", rest)
+	case rest == 0:
+		return fmt.Sprintf("%d h", hours)
+	default:
+		return fmt.Sprintf("%d h %d min", hours, rest)
+	}
+}
+
+func obstacleWords(p *status.Progress) string {
+	in := p.InTheWay
+	words := "nothing is known to hold it up"
+	switch o := in.First; {
+	case o == nil && in.RoundStepsClosed:
+		words = "the three steps of the round are closed; the log does not know whether they passed or have to run again, " +
+			"and the delivery is still to come"
+	case o == nil:
+	case o.Question > 0:
+		words = fmt.Sprintf("question %d for the %s is open", o.Question, o.Audience)
+		if o.Item != "" {
+			words += " (" + o.Item + ")"
+		}
+	case o.NotStarted:
+		words = o.Item + " has not started"
+	default:
+		words = "the round step " + o.Step + " is " + o.State
+		if o.Item != "" {
+			words = o.Step + " of " + o.Item + " is " + o.State
+		}
+		if o.Mover != "" {
+			words += "; the " + o.Mover + " can move it on"
+		}
+	}
+	if in.Others > 0 {
+		words += fmt.Sprintf("; and %d more", in.Others)
+	}
+	if p.Paused {
+		words += "; the round is paused"
+	}
+	return esc(words)
 }
 
 func itemCountWords(c status.ProgressCounts) string {
@@ -92,6 +259,19 @@ func renderItemMore(kind string, it status.Item) string {
 	}
 	if p.LastResult != "" {
 		lines = append(lines, "last result: "+esc(p.LastResult))
+	}
+	if len(p.Movers) > 0 {
+		names := make([]string, len(p.Movers))
+		for i, m := range p.Movers {
+			names[i] = m.Name
+			if m.Holding != "" {
+				names[i] += " (" + m.Holding + ")"
+			}
+		}
+		lines = append(lines, "can move it on: "+esc(strings.Join(names, ", ")))
+	}
+	if p.Rest != "" {
+		lines = append(lines, "nobody is named: the round is "+esc(p.Rest))
 	}
 	if len(lines) == 0 {
 		return ""

@@ -26,6 +26,13 @@ const (
 	stateNextStep       = "next step not given"
 )
 
+// What is known about the processes of a background command.
+const (
+	ProcessThere   = "there"   // the process that holds the lock is there
+	ProcessGroup   = "group"   // it is gone, and the group of the command is there
+	ProcessUnknown = "unknown" // neither is found
+)
+
 // Progress is what the part Progress says about one round.
 type Progress struct {
 	// Damaged says that a complete line of the log is not valid. Nothing that
@@ -34,6 +41,77 @@ type Progress struct {
 
 	Items  ProgressCounts
 	Rounds []RoundStep // integration, test and verify
+	Paused bool        // the round is held
+
+	Answers Answers
+
+	Core     bool        // Core answered for this reading
+	Working  []AgentWork // the agents that work, by the order of the team
+	NotKnown int         // agents whose state Core does not know
+
+	CommandsUnknown bool // the lock folder cannot be listed
+	Commands        []Command
+
+	InTheWay  *InTheWay // nil: the round is closed or delivered
+	OpenSteps []OpenStep
+}
+
+// Answers is the numbers of the unanswered blocking questions, by who answers.
+type Answers struct{ Operator, Assistant []int }
+
+// StepRef names an open step.
+type StepRef struct {
+	Item  string // empty for a step of the round
+	Step  string
+	On    string // what a review step reads
+	State string // open, blocked or paused
+}
+
+// AgentWork is an agent that works at the reading, with its open steps.
+type AgentWork struct {
+	Name  string
+	Steps []StepRef
+}
+
+// OpenStep is an open step with its holder and the state of the holder.
+type OpenStep struct {
+	StepRef
+	Holder, Holding string
+}
+
+// Command is a command of this factory that holds an exclusive resource.
+type Command struct {
+	Resource string
+	Item     string // the item in whose worktree it was started, or empty
+	Aged     bool   // the start time could be read
+	Minutes  int
+	Process  string // ProcessThere, ProcessGroup or ProcessUnknown
+}
+
+// InTheWay is what is known to hold up the end of the project.
+type InTheWay struct {
+	First  *Obstacle
+	Others int
+	// RoundStepsClosed says that no item is left and the three steps of the
+	// round are closed. Whether they passed, the log does not say.
+	RoundStepsClosed bool
+}
+
+// Obstacle is an open question, a stopped step or an item not started.
+type Obstacle struct {
+	Item       string
+	Question   int    // the number of a question, or 0
+	Audience   string // of the question
+	Step       string // the stopped step, or empty
+	State      string // blocked or paused
+	Mover      string // who can move the step on; empty in a held round
+	NotStarted bool
+}
+
+// Mover is who can move an item on.
+type Mover struct {
+	Name    string
+	Holding string // the state of the holder of the step, empty for another
 }
 
 // ProgressCounts counts the items by their state.
@@ -62,6 +140,11 @@ type ItemProgress struct {
 	Review     *CodeReview // nil: no implementation and no code review yet
 	Tasks      []TaskCount // one for each repository whose task document is read
 	LastResult string      // when the next step is not given
+
+	// Movers is who can move an item on that does not move by itself, and Rest
+	// says why nobody is named: paused or closed.
+	Movers []Mover
+	Rest   string
 }
 
 // TaskCount is the tasks that are checked off in the task document of an item
@@ -91,9 +174,11 @@ func (c CodeReview) Clean() bool { return c.Open.Blocker == 0 && c.Open.Major ==
 
 // progressInput is one reading of the round, as progressFacts needs it.
 type progressInput struct {
-	snap  *round.Snapshot
-	files progressFiles
-	now   time.Time
+	data   *Data // the answer of status: agents, Core and the lock folder
+	snap   *round.Snapshot
+	files  progressFiles
+	closed bool
+	now    time.Time
 }
 
 // progressFacts decides what Progress says: about the round, and about each
@@ -103,7 +188,15 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 		return &Progress{Damaged: true}, nil
 	}
 	state := in.snap.State
-	p := &Progress{}
+	p := &Progress{Paused: state.Status == "held", Core: in.data.Herdr, CommandsUnknown: in.data.ResourcesUnknown}
+	rest := ""
+	switch {
+	case in.closed:
+		rest = "closed"
+	case p.Paused:
+		rest = "paused"
+	}
+	moves := round.Moves(in.snap.Events, state)
 
 	requested := map[string]bool{}
 	for _, m := range round.OpenMerges(in.snap.Events, state) {
@@ -131,6 +224,13 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 		if ip.State == stateNextStep {
 			ip.LastResult = resultWords(it, in.now)
 		}
+		if !ip.Done && !it.Dropped && !moving(in.data, it, asked[it.ID]) {
+			if rest != "" {
+				ip.Rest = rest
+			} else {
+				ip.Movers = movers(in.data, it, moves)
+			}
+		}
 		items[i] = ip
 		p.Items.count(it, ip.State)
 	}
@@ -138,7 +238,174 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 	for _, name := range board.RoundStepNames() {
 		p.Rounds = append(p.Rounds, RoundStep{Step: name, State: roundStepState(state.RoundSteps[name], in.now)})
 	}
+	p.Answers = answers(state)
+	p.OpenSteps = openSteps(in.data, state, in.now)
+	p.Working, p.NotKnown = working(in.data, p.OpenSteps)
+	p.Commands = commands(in.files.commands, in.now)
+	if !in.closed && !delivered(p.Items) {
+		p.InTheWay = inTheWay(state, moves, items, p)
+	}
 	return p, items
+}
+
+func answers(state *board.State) Answers {
+	var out Answers
+	for _, q := range state.Questions {
+		switch {
+		case !q.Blocking || q.Answered != "":
+		case q.Audience == "operator":
+			out.Operator = append(out.Operator, q.Number)
+		default:
+			out.Assistant = append(out.Assistant, q.Number)
+		}
+	}
+	slices.Sort(out.Operator)
+	slices.Sort(out.Assistant)
+	return out
+}
+
+// openSteps is the open steps of the items in the order of the log, then those
+// of the round.
+func openSteps(d *Data, state *board.State, now time.Time) []OpenStep {
+	var out []OpenStep
+	add := func(item string, step *board.Step) {
+		out = append(out, OpenStep{
+			StepRef: StepRef{Item: item, Step: step.Step, On: step.On, State: healthStep(step, now).State},
+			Holder:  step.Holder, Holding: holding(d, step.Holder),
+		})
+	}
+	for _, it := range state.Items {
+		if !it.Dropped && it.Step != nil {
+			add(it.ID, it.Step)
+		}
+	}
+	for _, name := range board.RoundStepNames() {
+		if t := state.RoundSteps[name]; t != nil && t.Step != nil {
+			add("", t.Step)
+		}
+	}
+	return out
+}
+
+// holding is the state that Core gives for the holder of a step. A refused
+// worker has the words of the Agents section, without its address.
+func holding(d *Data, name string) string {
+	i := slices.IndexFunc(d.Agents, func(a Agent) bool { return a.Name == name })
+	if !d.Herdr || i < 0 {
+		return "unknown"
+	}
+	switch a := d.Agents[i]; {
+	case a.TakenByPane != "":
+		return "not running: another agent has its name"
+	case a.Cause != "":
+		return a.Status + ": " + a.ShortCause
+	case a.Status == "idle" || a.Status == "done":
+		return "free"
+	case a.Status == "working" || a.Status == "blocked" || a.Status == "error" || a.Status == "not running":
+		return a.Status
+	}
+	return "unknown"
+}
+
+// working is the agents that work, each with its open steps, and the number of
+// those whose state is not known. It counts as the head of the panel does.
+func working(d *Data, steps []OpenStep) ([]AgentWork, int) {
+	if !d.Herdr {
+		return nil, 0
+	}
+	var out []AgentWork
+	unknown := 0
+	for _, a := range d.Agents {
+		switch a.Status {
+		case "working":
+			work := AgentWork{Name: a.Name}
+			for _, s := range steps {
+				if s.Holder == a.Name {
+					work.Steps = append(work.Steps, s.StepRef)
+				}
+			}
+			out = append(out, work)
+		case "unknown", "?":
+			unknown++
+		}
+	}
+	return out, unknown
+}
+
+func commands(held []command, now time.Time) []Command {
+	var out []Command
+	for _, c := range held {
+		shown := Command{Resource: c.resource, Item: c.item, Process: c.process}
+		if !c.since.IsZero() {
+			shown.Aged, shown.Minutes = true, ageAt(c.since.Format(time.RFC3339), now).Minutes
+		}
+		out = append(out, shown)
+	}
+	return out
+}
+
+// moving says that the holder of the open step of it works and that nothing
+// waits for an answer.
+func moving(d *Data, it *board.Item, asked bool) bool {
+	return !asked && it.Step != nil && it.Step.Status != "blocked" && it.Step.Status != "paused" &&
+		holding(d, it.Step.Holder) == "working"
+}
+
+// movers is the owners of the moves of Health for it, and the holder of a step
+// that is neither blocked nor paused.
+func movers(d *Data, it *board.Item, moves []round.Move) []Mover {
+	var out []Mover
+	add := func(m Mover) {
+		if !slices.ContainsFunc(out, func(have Mover) bool { return have.Name == m.Name }) {
+			out = append(out, m)
+		}
+	}
+	for _, m := range moves {
+		if m.Item == it.ID {
+			add(Mover{Name: m.Owner})
+		}
+	}
+	if s := it.Step; s != nil && s.Status != "blocked" && s.Status != "paused" {
+		add(Mover{Name: s.Holder, Holding: holding(d, s.Holder)})
+	}
+	return out
+}
+
+// delivered says that the round has a delivered item and no item that is not
+// delivered, a reported diagnostic or dropped.
+func delivered(c ProgressCounts) bool { return c.Delivered > 0 && c.Delivered == c.Total }
+
+// inTheWay is what is known to hold up the end: first the open questions, then
+// the stopped steps, each in the order of Health, then the items not started.
+func inTheWay(state *board.State, moves []round.Move, items []*ItemProgress, p *Progress) *InTheWay {
+	var found []Obstacle
+	for _, m := range moves {
+		if m.Kind == round.MoveQuestion {
+			found = append(found, Obstacle{Item: m.Item, Question: m.Question, Audience: m.Owner})
+		}
+	}
+	for _, m := range moves {
+		if m.Kind != round.MoveStoppedStep {
+			continue
+		}
+		o := Obstacle{Item: m.Item, Step: m.Step, State: m.State, Mover: m.Owner}
+		if p.Paused {
+			o.Mover = ""
+		}
+		found = append(found, o)
+	}
+	for i, it := range state.Items {
+		if items[i].State == stateNotStarted {
+			found = append(found, Obstacle{Item: it.ID, NotStarted: true})
+		}
+	}
+	out := &InTheWay{}
+	if len(found) > 0 {
+		out.First, out.Others = &found[0], len(found)-1
+	}
+	out.RoundStepsClosed = p.Items.Left == 0 &&
+		!slices.ContainsFunc(p.Rounds, func(r RoundStep) bool { return r.State != "closed" })
+	return out
 }
 
 func itemState(it *board.Item, requested, asked bool, now time.Time) string {

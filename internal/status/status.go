@@ -69,10 +69,12 @@ type Agent struct {
 	Status      string `json:"status"`
 	TakenByPane string `json:"taken_by_pane,omitempty"`
 
-	// Cause says why the worker is refused and Word what Core reports for it.
-	// Neither is part of format 1, and both are empty for every other worker.
-	Cause string `json:"-"`
-	Word  string `json:"-"`
+	// Cause says why the worker is refused, ShortCause says it without its name
+	// and address, and Word is what Core reports for it. None is part of format
+	// 1, and all are empty for every other worker.
+	Cause      string `json:"-"`
+	ShortCause string `json:"-"`
+	Word       string `json:"-"`
 
 	condition herdr.Condition
 	ready     bool
@@ -524,7 +526,8 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	// The part Progress of the page, from the same reading.
 	if opts.Progress {
 		var items []*ItemProgress
-		data.Progress, items = progressFacts(progressInput{snap: snap, files: readProgressFiles(f.Dir, snap), now: now})
+		data.Progress, items = progressFacts(progressInput{data: data, snap: snap,
+			files: readProgressFiles(f, snap, lockDir, locks), closed: closed, now: now})
 		for i, item := range items {
 			data.Items[i].Progress = item
 		}
