@@ -57,6 +57,9 @@ type Data struct {
 	// Neither is part of format 1.
 	Health           []HealthEntry `json:"-"`
 	ResourcesUnknown bool          `json:"-"`
+
+	// Progress is the part of the page, or nil without Options.Progress.
+	Progress *Progress `json:"-"`
 }
 
 // Agent describes one team agent from team.tsv paired with Herdr state.
@@ -66,10 +69,12 @@ type Agent struct {
 	Status      string `json:"status"`
 	TakenByPane string `json:"taken_by_pane,omitempty"`
 
-	// Cause says why the worker is refused and Word what Core reports for it.
-	// Neither is part of format 1, and both are empty for every other worker.
-	Cause string `json:"-"`
-	Word  string `json:"-"`
+	// Cause says why the worker is refused, ShortCause says it without its name
+	// and address, and Word is what Core reports for it. None is part of format
+	// 1, and all are empty for every other worker.
+	Cause      string `json:"-"`
+	ShortCause string `json:"-"`
+	Word       string `json:"-"`
 
 	condition herdr.Condition
 	ready     bool
@@ -93,6 +98,9 @@ type Item struct {
 	Over       bool   `json:"over"`
 	Holder     string `json:"holder"`
 	WaitingFor string `json:"waiting_for"`
+
+	// Progress is what Progress adds to the row of the item, or nil.
+	Progress *ItemProgress `json:"-"`
 }
 
 // Waiting groups open questions into blocking and non-blocking lists.
@@ -138,6 +146,7 @@ type Options struct {
 	LowDiskGB     int                                  // < 0: default 20; 0: disabled; > 0: threshold (FACTORY_LOW_DISK_GB)
 	LockStaleMin  int                                  // < 0: default 15; 0: disabled; > 0: threshold (FACTORY_LOCK_STALE_MIN)
 	WithTelemetry bool                                 // true for text mode, false for --json
+	Progress      bool                                 // the part of the page, which reads task documents and lock files
 }
 
 // DefaultOptions returns Options initialized with the default limits.
@@ -513,6 +522,16 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	data.Attention = append(data.Attention, checkLines...)
 
 	data.Health = HealthLines(healthFacts(snap, closed, now))
+
+	// The part Progress of the page, from the same reading.
+	if opts.Progress {
+		var items []*ItemProgress
+		data.Progress, items = progressFacts(progressInput{data: data, snap: snap,
+			files: readProgressFiles(f, snap, lockDir, locks), closed: closed, now: now, zone: zone})
+		for i, item := range items {
+			data.Items[i].Progress = item
+		}
+	}
 
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant

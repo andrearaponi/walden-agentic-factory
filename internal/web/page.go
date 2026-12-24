@@ -233,6 +233,34 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 .res .dirty b,.res .dirty em{color:var(--rust)}
 .res .dirty code{background:color-mix(in srgb,var(--rust) 9%,var(--paper-2));color:var(--ink)}
 .health .sub{padding-left:.9rem}
+.progress{overflow-wrap:anywhere}
+.progress .facts{margin:0;font-family:var(--mono);font-size:.8rem;line-height:1.5}
+.progress .facts div{
+  display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:0 .8rem;padding:.18rem 0;
+  border-bottom:1px solid var(--rule-soft);break-inside:avoid
+}
+.progress dt{font-size:var(--micro);font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-mute)}
+.progress dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.progress table{margin-top:.95rem}
+.progress caption{
+  text-align:left;padding-bottom:.45rem;font-family:var(--mono);font-size:var(--micro);font-weight:700;
+  text-transform:uppercase;letter-spacing:.14em;color:var(--pine-deep)
+}
+.progress th:nth-child(1){width:18%}
+.progress th:nth-child(2){width:26%}
+.progress th:nth-child(3){width:27%}
+.progress th:nth-child(4){width:29%}
+.progress td{padding:.25rem .9rem .25rem 0}
+.progress .none{margin-top:.7rem}
+.block details summary.sum,.block details[open] summary.sum{
+  font-family:var(--mono);font-size:var(--micro);font-weight:600;text-transform:none;letter-spacing:0;
+  margin:.1rem 0 0;padding:0;border:0;color:var(--pine-deep);overflow-wrap:anywhere
+}
+summary.sum~p{margin:.15rem 0 0;padding-left:.9rem}
+.now{display:block;margin-top:.2rem;font-family:var(--mono);font-size:var(--micro);color:var(--pine-deep);overflow-wrap:anywhere}
+tr:has(+tr.more) td{border-bottom:0;padding-bottom:.2rem}
+tr.more td{padding-top:0;font-size:.76rem;overflow-wrap:anywhere}
+.more p{margin:0}
 .events time{color:var(--pine);font-weight:500;margin-right:.65rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .foot{
   margin:0;padding:.75rem 1.6rem;background:var(--paper-2);border-top:1px solid var(--rule);
@@ -263,6 +291,14 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
   .block,.foot,.note,.error{padding-left:1.2rem;padding-right:1.2rem}
   .factory{box-shadow:4px 4px 0 var(--shadow,var(--pine))}
 }
+@media (min-width:1025px){.progress .facts{columns:2;column-gap:2.4rem}}
+@media (max-width:64rem){
+  .progress caption{display:block}
+  .progress td{padding:.14rem 0}
+  tr:has(+tr.more){border-bottom:0;padding-bottom:0}
+  tr.more{padding-top:0}
+}
+@media (max-width:44rem){.progress .facts div{grid-template-columns:minmax(0,1fr)}}
 @media print{.grain{display:none}.factory{box-shadow:none;break-inside:avoid}}
 `
 
@@ -494,6 +530,10 @@ func renderPanel(index int, entry Entry, home string) string {
 
 	b.WriteString(`<div class="blocks">`)
 
+	if d.Progress != nil {
+		b.WriteString(renderProgress(id, d.Progress))
+	}
+
 	// Waiting on you
 	b.WriteString(`<section class="block main"><h3>Waiting on you</h3>`)
 	if len(blocking) > 0 {
@@ -519,7 +559,7 @@ func renderPanel(index int, entry Entry, home string) string {
 	// Items
 	b.WriteString(`<section class="block wide"><h3>Items</h3>`)
 	if len(d.Items) > 0 {
-		b.WriteString(renderItems(d.Items))
+		b.WriteString(renderItems(id, d.Items))
 	} else {
 		b.WriteString(`<p class="none">The board has no item.</p>`)
 	}
@@ -614,7 +654,7 @@ func renderQuestions(found []status.Question, at string, quiet bool) string {
 	return b.String()
 }
 
-func renderItems(found []status.Item) string {
+func renderItems(panel string, found []status.Item) string {
 	type indexed struct {
 		idx  int
 		item status.Item
@@ -662,10 +702,12 @@ func renderItems(found []status.Item) string {
 			kind = "over"
 		}
 		fmt.Fprintf(&b,
-			`<tr class="%s"><td><b>%s</b><small>%s</small></td><td><span class="step">%s</span></td>`+
+			`<tr class="%s"><td><b>%s</b><small>%s</small></td><td><span class="step">%s</span>%s</td>`+
 				`<td data-label="Holder">%s</td><td data-label="Waiting for">%s</td><td data-label="Detail">%s</td></tr>`,
-			kind, esc(it.Item), esc(it.Feature), esc(shownStep), esc(it.Holder), esc(it.WaitingFor), esc(detail),
+			kind, esc(it.Item), esc(it.Feature), esc(shownStep), renderItemState(it.Progress), esc(it.Holder),
+			esc(it.WaitingFor), esc(detail),
 		)
+		b.WriteString(renderItemMore(kind, fmt.Sprintf("%s-item-%d", panel, r.idx), it))
 	}
 	b.WriteString(`</tbody></table>`)
 	return b.String()

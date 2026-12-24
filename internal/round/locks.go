@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Lock describes a held or dirty exclusive-resource lock in the lock directory.
@@ -115,6 +116,58 @@ func ReadLockHead(lockDir, name string) (root, worktree, commit string, pid int,
 		root = strings.TrimSpace(string(rootBytes))
 	}
 	return root, worktree, commit, pid, true
+}
+
+// Hold is what the files of a held lock say about its command. A value that is
+// not there, or cannot be read, is zero.
+type Hold struct {
+	Root     string // the factory folder of the holder
+	Worktree string // the worktree in which the command was started
+	PID      int    // of the process that holds the lock
+	Group    int    // the process group of the command
+	Since    time.Time
+}
+
+// ReadHold reads the files of <lockDir>/<name>.lock and asks nothing about
+// their processes. It is false when the lock is not there.
+func ReadHold(lockDir, name string) (Hold, bool) {
+	dir := filepath.Join(lockDir, name+".lock")
+	if _, err := os.Stat(dir); err != nil {
+		return Hold{}, false
+	}
+	first := func(file string) string {
+		content, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return ""
+		}
+		line, _, _ := strings.Cut(string(content), "\n")
+		return strings.TrimSpace(line)
+	}
+	// A group of 1 or less would ask about every process.
+	h := Hold{Root: first("root"), Worktree: first("head"), Group: lockNumber(first("group"), 2)}
+	owner := strings.Fields(first("owner"))
+	if len(owner) > 0 {
+		h.PID = lockNumber(owner[0], 1)
+	}
+	if len(owner) > 1 {
+		for _, layout := range []string{"2006-01-02T15:04:05Z", "2006-01-02T15:04:05"} {
+			if t, err := time.ParseInLocation(layout, owner[1], time.UTC); err == nil {
+				h.Since = t
+				break
+			}
+		}
+	}
+	return h, true
+}
+
+// lockNumber is a process number of a lock file: decimal digits, from least to
+// the largest that a process can have. Anything else is 0.
+func lockNumber(raw string, least uint64) int {
+	n, err := strconv.ParseUint(raw, 10, 31)
+	if err != nil || n < least {
+		return 0
+	}
+	return int(n)
 }
 
 // ProcessAlive reports whether a process with the given positive PID exists.
