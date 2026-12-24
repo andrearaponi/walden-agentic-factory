@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
@@ -27,6 +29,7 @@ func TestLaunchSafetyR4AC6(t *testing.T) {
 	t.Run("an endpoint with a user and a password", userAndPassword)
 	t.Run("a lost choice", lostChoice)
 	t.Run("no yes", noYes)
+	t.Run("the costs that the export would miss", costs)
 }
 
 func openedAgain(t *testing.T) {
@@ -354,5 +357,43 @@ func noYes(t *testing.T) {
 	s.closes(nil, asked)
 	if got := s.received(); len(got) != 0 {
 		t.Fatalf("%d requests without a yes", len(got))
+	}
+}
+
+// close says which costs an export would miss only when it runs that export:
+// for a session that is still open, and when the runtime cannot be asked.
+func costs(t *testing.T) {
+	s := newScene(t)
+	s.write("team.tsv", "tclaude\timplementer\tclaude\tnone\t--name {name} --append-system-prompt {role_file}\n")
+	s.Fake.SeedTeam(t, herdrtest.RegisterTeam(t, s.Dir, nil), "idle")
+	// The folder that Claude Code keeps for the round, by the prefix of its
+	// name when that is long.
+	folder := regexp.MustCompile(`[^A-Za-z0-9-]`).ReplaceAllString(s.Dir, "-")
+	session := filepath.Join(s.Root, "home", "claude", "projects", folder[:min(len(folder), 200)], "session.jsonl")
+	if err := os.MkdirAll(filepath.Dir(session), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(session, []byte(`{"agentName":"tclaude","type":"assistant"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.lines(endpoint(s.A.URL), capture(round.CaptureMetadata))
+
+	for _, shell := range []struct {
+		env    []string
+		notice string
+	}{
+		{nil, "tclaude has a Claude Code session still open"},
+		{[]string{"HC_SOCKET=" + filepath.Join(s.Root, "no-runtime")}, "the cost of sessions still running may be missing"},
+	} {
+		s.plan(round.TelemetryLabel + " off")
+		closed, _ := s.closes(shell.env, asked)
+		if strings.Contains(closed.ErrOut, "cost of") || strings.Contains(closed.ErrOut, "its cost") {
+			t.Fatalf("a close that skips the export names costs that it would miss: %q", closed.ErrOut)
+		}
+		s.yes(s.A.URL, round.CaptureMetadata)
+		closed, _ = s.closes(shell.env, sent)
+		if !strings.Contains(closed.ErrOut, shell.notice) {
+			t.Fatalf("a close that exports does not say %q: %q", shell.notice, closed.ErrOut)
+		}
 	}
 }

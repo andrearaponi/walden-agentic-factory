@@ -306,16 +306,17 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 		return
 	}
 
-	nameOpenSessions(f, agState, opts.Stderr)
-
 	// The export below asks the same rule again. A refusal is said here, with
-	// what would let the command send.
+	// what would let the command send, and nothing is said about the costs that
+	// an export which does not run would miss.
 	if _, refusal := telemetry.SendSettings(f.Dir, telemetry.Options{}, telemetry.SendCommand); refusal != nil {
 		// The choice that was refused is the one of this close's environment.
 		c := telemetry.ChoiceOf(telemetry.ReadSettings(f.Dir, telemetry.Options{}))
 		fmt.Fprintln(opts.Stderr, exportWarning(f.Dir, f.Records(false), c, refusal, os.LookupEnv))
 		return
 	}
+
+	nameOpenSessions(f, agState, opts.Stderr)
 
 	if why := runBoundedCommand(ctx, afterFn, otlpTimeout+5*time.Second, program, "telemetry", "export", "--final"); why != "" {
 		fmt.Fprintf(opts.Stderr, "close: the telemetry of the round was not all exported (%s); bin/factory telemetry export sends the rest\n", why)
