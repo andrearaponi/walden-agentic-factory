@@ -1,6 +1,7 @@
 package startordertest
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -120,13 +121,13 @@ func (r *rig) daemonSends(env []string, want string) string {
 		}
 		return c.text()
 	}
-	r.wait("the daemon", func() bool { return c.ended() || r.locked("state/telemetry/daemon.lock") })
+	r.wait("the daemon", func() bool { return c.ended() || r.published(c) })
 	if c.ended() {
 		// With the choice off, a daemon of a worker ends at once.
 		if c.cmd.ProcessState.ExitCode() == 0 && want == off {
 			return off
 		}
-		return "ended: " + c.text()
+		return fmt.Sprintf("ended (%v): %s", c.cmd.ProcessState, c.text())
 	}
 	if want != off {
 		return r.delivers()

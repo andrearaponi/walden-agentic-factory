@@ -169,6 +169,14 @@ func (f *factory) serves() bool { return f.locked("state/serve.lock") }
 
 func (f *factory) exports() bool { return f.locked("state/telemetry/daemon.lock") }
 
+// published reports whether a daemon has written its process ID, which it does
+// once it has its lock. A look at that lock before this can take it from under
+// the one try of the daemon.
+func (f *factory) published(c *child) bool {
+	content, err := os.ReadFile(filepath.Join(f.dir, "state", "telemetry", "daemon.pid"))
+	return err == nil && strings.TrimSpace(string(content)) == strconv.Itoa(c.cmd.Process.Pid)
+}
+
 // servicePID waits for the service that has published its process ID.
 func (f *factory) servicePID() int {
 	f.t.Helper()

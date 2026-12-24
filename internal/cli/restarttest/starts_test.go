@@ -43,7 +43,7 @@ func (f *factory) typed(col *telemetrytest.Collector, env []string) (int, bool) 
 func (f *factory) startDaemon() *child {
 	f.t.Helper()
 	daemon := f.startWith([]string{"FACTORY_OTEL_CAPTURE=metadata"}, "telemetry", "daemon", "--foreground", "--interval", "0.1", "--sample-interval", "0.1")
-	if !waitFor(func() bool { return f.exports() || daemon.ended() }) || daemon.ended() {
+	if !waitFor(func() bool { return f.published(daemon) || daemon.ended() }) || daemon.ended() {
 		f.t.Fatalf("no telemetry daemon: %s", daemon.text())
 	}
 	return daemon

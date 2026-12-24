@@ -73,15 +73,15 @@ func (r *rig) running(c *child, record string) {
 	}
 }
 
-// daemon starts a telemetry daemon of its own and waits for its lock.
+// daemon starts a telemetry daemon of its own and waits until it has its lock.
 func (r *rig) daemon(choice string) *child {
 	r.t.Helper()
 	c := r.start(at(choice), daemonArgs...)
 	r.wait("the telemetry daemon", func() bool {
-		return c.ended() || r.locked("state/telemetry/daemon.lock")
+		return c.ended() || r.published(c)
 	})
 	if c.ended() {
-		r.t.Fatalf("the daemon ended: %s", c.text())
+		r.t.Fatalf("the daemon ended (%v): %s", c.cmd.ProcessState, c.text())
 	}
 	return c
 }
@@ -250,7 +250,8 @@ func processID(r *rig, other bool) {
 		r.stop()
 		return
 	}
-	// close waits for the service whose process ID it cannot read yet.
+	// close looks a few times for the process ID of a service that is held,
+	// warns that it did not stop it, and leaves it to find state/closed.
 	closing := r.start(at(off), r.closeArgs()...)
 	r.wait("state/closed", func() bool { return round.Closed(r.dir, nil) })
 	r.reopen()

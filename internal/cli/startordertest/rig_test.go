@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -541,6 +542,14 @@ func (r *rig) log() string {
 	return string(content)
 }
 
+// published reports whether a daemon has written its process ID, which it does
+// once it has its lock. A look at that lock before this can take it from under
+// the one try of the daemon, which then ends without a word.
+func (r *rig) published(c *child) bool {
+	content, err := os.ReadFile(filepath.Join(r.dir, "state", "telemetry", "daemon.pid"))
+	return err == nil && strings.TrimSpace(string(content)) == strconv.Itoa(c.cmd.Process.Pid)
+}
+
 // locked reports whether a process holds the lock of a file of the round.
 func (r *rig) locked(name string) bool {
 	r.t.Helper()
@@ -554,6 +563,9 @@ func (r *rig) locked(name string) bool {
 	defer func() { _ = file.Close() }()
 	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if err == nil {
+		// A process that is being started may hold a copy of the file, so
+		// closing it does not let the lock go.
+		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 		return false
 	}
 	if errors.Is(err, syscall.EWOULDBLOCK) {

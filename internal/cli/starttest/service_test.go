@@ -246,7 +246,7 @@ func TestLaunchSafetyR3AC3(t *testing.T) {
 			f.run(lesser, args...)
 		}
 		daemon := f.startWith(lesser, "telemetry", "daemon", "--foreground", "--interval", "0.1", "--sample-interval", "0.1")
-		if !waitFor(func() bool { return f.exports() || daemon.ended() }) {
+		if !waitFor(func() bool { return f.published(daemon) || daemon.ended() }) {
 			t.Fatalf("%s: no daemon", stored.name)
 		}
 		time.Sleep(quiet)
