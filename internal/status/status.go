@@ -6,8 +6,10 @@ package status
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -49,6 +51,12 @@ type Data struct {
 	DiskFreeGB  float64    `json:"disk_free_gb"`
 	Events      []Event    `json:"events"`
 	Attention   []string   `json:"attention"`
+
+	// Health is the section of the text and of the page, and ResourcesUnknown
+	// says that Resources is empty because the locks could not be listed.
+	// Neither is part of format 1.
+	Health           []HealthEntry `json:"-"`
+	ResourcesUnknown bool          `json:"-"`
 }
 
 // Agent describes one team agent from team.tsv paired with Herdr state.
@@ -376,7 +384,16 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	// Exclusive resources (locks).
 	lockDir := f.LockDir()
 	locks, err := round.ReadLocks(lockDir, f.Dir, f.RealDir)
-	if err == nil {
+	if err != nil {
+		data.ResourcesUnknown = true
+		reason := err
+		var path *fs.PathError
+		if errors.As(err, &path) {
+			reason = path.Err
+		}
+		data.Attention = append(data.Attention, fmt.Sprintf(
+			"the lock folder %s cannot be listed (%v): the state of the exclusive resources is unknown", lockDir, reason))
+	} else {
 		for _, lk := range locks {
 			if lk.State == "dirty" {
 				mark := lk.Mark
@@ -495,6 +512,8 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	data.Attention = append(data.Attention, checkLines...)
 
+	data.Health = HealthLines(healthFacts(snap, closed, now))
+
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant
 	if opts.Audience == "assistant" {
@@ -551,11 +570,19 @@ func movedAfterReview(factoryDir string, it *board.Item) []string {
 	for _, wt := range wts {
 		wtPath := resolveWorktreePath(factoryDir, wt.Path)
 		info, err := os.Stat(wtPath)
-		if err != nil || !info.IsDir() {
+		// A worktree that is not there says nothing. One that cannot be
+		// looked at does.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.IsDir() {
 			continue
 		}
-		head, err := git.Head(wtPath)
+		var head string
+		if err == nil {
+			head, err = headOf(wtPath, info)
+		}
 		if err != nil {
+			out = append(out, fmt.Sprintf(
+				"%s: the HEAD of %s cannot be read: its last review cannot be compared with that repository",
+				it.ID, wt.Repo))
 			continue
 		}
 		seen, ok := verdict.Commits[wt.Repo]
@@ -570,6 +597,24 @@ func movedAfterReview(factoryDir string, it *board.Item) []string {
 		}
 	}
 	return out
+}
+
+// headOf is the HEAD of the worktree in a folder. Git goes up from a folder
+// without its link to a repository that holds it, so the top folder that it
+// names has to be that folder.
+func headOf(dir string, info os.FileInfo) (string, error) {
+	top, err := git.TopLevel(dir)
+	if err != nil {
+		return "", err
+	}
+	found, err := os.Stat(top)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(info, found) {
+		return "", fmt.Errorf("%s is not the top folder of a worktree", dir)
+	}
+	return git.Head(dir)
 }
 
 func quietCommits(factoryDir string, events []board.Event, state *board.State, it *board.Item, now time.Time, zone *time.Location) []string {

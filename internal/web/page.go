@@ -232,6 +232,7 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 }
 .res .dirty b,.res .dirty em{color:var(--rust)}
 .res .dirty code{background:color-mix(in srgb,var(--rust) 9%,var(--paper-2));color:var(--ink)}
+.health .sub{padding-left:.9rem}
 .events time{color:var(--pine);font-weight:500;margin-right:.65rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .foot{
   margin:0;padding:.75rem 1.6rem;background:var(--paper-2);border-top:1px solid var(--rule);
@@ -346,18 +347,7 @@ func Age(asked, at string) string {
 	if now.Before(then) {
 		return ""
 	}
-	totalMin := int(now.Sub(then) / time.Minute)
-	days := totalMin / 1440
-	rest := totalMin % 1440
-	hours := rest / 60
-	mins := rest % 60
-	if days > 0 {
-		return fmt.Sprintf("%d d %d h", days, hours)
-	}
-	if hours > 0 {
-		return fmt.Sprintf("%d h %d min", hours, mins)
-	}
-	return fmt.Sprintf("%d min", mins)
+	return status.AgeWords(int(now.Sub(then) / time.Minute))
 }
 
 func esc(s string) string {
@@ -437,10 +427,13 @@ func renderPanel(index int, entry Entry, home string) string {
 	d := entry.Data
 	blocking := d.Waiting.Blocking
 	others := d.Waiting.NonBlocking
-	working := 0
+	working, unknown := 0, 0
 	for _, ag := range d.Agents {
-		if ag.Status == "working" {
+		switch ag.Status {
+		case "working":
 			working++
+		case "unknown", "?":
+			unknown++
 		}
 	}
 	openItems := 0
@@ -477,16 +470,19 @@ func renderPanel(index int, entry Entry, home string) string {
 	if len(d.Attention) > 0 {
 		badClass = " bad"
 	}
-	workingStr := "?"
+	workingStr, workingLabel := "?", "agents working"
 	if d.Herdr {
 		workingStr = fmt.Sprintf("%d", working)
+		if unknown > 0 {
+			workingLabel += fmt.Sprintf(", %d unknown", unknown)
+		}
 	}
 	fmt.Fprintf(&b,
 		`<ul class="counts"><li class="count%s"><b>%d</b>waiting on you</li>`+
 			`<li class="count%s"><b>%d</b>need attention</li>`+
 			`<li class="count"><b>%d<small>/%d</small></b>items open</li>`+
-			`<li class="count"><b>%s<small>/%d</small></b>agents working</li></ul>`,
-		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents),
+			`<li class="count"><b>%s<small>/%d</small></b>%s</li></ul>`,
+		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents), workingLabel,
 	)
 
 	if d.PausedSince != nil {
@@ -529,6 +525,13 @@ func renderPanel(index int, entry Entry, home string) string {
 	}
 	b.WriteString(`</section>`)
 
+	// Health
+	if len(d.Health) > 0 {
+		b.WriteString(`<section class="block wide"><h3>Health</h3>`)
+		b.WriteString(renderHealth(d.Health))
+		b.WriteString(`</section>`)
+	}
+
 	// Agents
 	b.WriteString(`<section class="block"><h3>Agents</h3>`)
 	if len(d.Agents) > 0 {
@@ -540,9 +543,12 @@ func renderPanel(index int, entry Entry, home string) string {
 
 	// Exclusive resources
 	b.WriteString(`<section class="block"><h3>Exclusive resources</h3>`)
-	if len(d.Resources) > 0 {
+	switch {
+	case len(d.Resources) > 0:
 		b.WriteString(renderResources(d.Resources))
-	} else {
+	case d.ResourcesUnknown:
+		b.WriteString(`<p class="none">Unknown: the lock folder cannot be listed.</p>`)
+	default:
 		b.WriteString(`<p class="none">None in use.</p>`)
 	}
 	b.WriteString(`</section>`)
@@ -662,6 +668,33 @@ func renderItems(found []status.Item) string {
 		)
 	}
 	b.WriteString(`</tbody></table>`)
+	return b.String()
+}
+
+// renderHealth writes the lines of the text with every name in full.
+func renderHealth(entries []status.HealthEntry) string {
+	var b strings.Builder
+	b.WriteString(`<ul class="res health">`)
+	for _, entry := range entries {
+		b.WriteString(`<li>`)
+		for i, l := range entry {
+			if i == 0 {
+				b.WriteString(`<div>`)
+			} else {
+				b.WriteString(`<div class="sub">`)
+			}
+			for _, p := range l.Parts {
+				if p.Name {
+					fmt.Fprintf(&b, `<b>%s</b>`, esc(p.Text))
+				} else {
+					b.WriteString(esc(p.Text))
+				}
+			}
+			b.WriteString(`</div>`)
+		}
+		b.WriteString(`</li>`)
+	}
+	b.WriteString(`</ul>`)
 	return b.String()
 }
 
