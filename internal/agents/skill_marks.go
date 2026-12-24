@@ -274,13 +274,23 @@ func piFinds(p string, agents bool) (files []string) {
 				continue
 			}
 			full := filepath.Join(dir, e.Name())
+			// An entry that may not be inspected is not read. Its type in the
+			// listing says enough to keep it, to be "not checked".
+			kind := e.Type()
 			info, err := os.Stat(full)
+			if err == nil {
+				kind = info.Mode().Type()
+			} else if !errors.Is(err, fs.ErrPermission) {
+				continue
+			}
+			link := kind&fs.ModeSymlink != 0 // one that could not be followed
+			lone := top != agents && strings.HasSuffix(e.Name(), ".md")
+			own := err != nil && e.Name() == "SKILL.md" // ownSkill could not take it
 			switch {
-			case err != nil:
-			case info.IsDir():
-				walk(full, false)
-			case top != agents && info.Mode().IsRegular() && strings.HasSuffix(e.Name(), ".md"):
+			case (lone || own) && (kind.IsRegular() || link):
 				files = append(files, full)
+			case kind.IsDir() || link:
+				walk(full, false)
 			}
 		}
 	}
@@ -374,6 +384,27 @@ func (s piSettings) turnsOff(at piPlace) (off bool, err error) {
 	return false, err
 }
 
+// excludesBelow says that an exclusion names a path below the folder of at,
+// when that folder is in a listing and could not be inspected: the skills that
+// it holds are not known.
+func (s piSettings) excludesBelow(at piPlace) bool {
+	dir := filepath.Dir(at.path)
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrPermission) {
+		return false
+	}
+	rel, err := filepath.Rel(at.base, dir)
+	if err != nil {
+		rel = dir
+	}
+	return slices.ContainsFunc(s.entries, func(e string) bool {
+		if e == "" || e[0] != '-' && e[0] != '!' {
+			return false
+		}
+		p := expandHome(strings.TrimPrefix(e[1:], "./"))
+		return strings.HasPrefix(p, filepath.ToSlash(rel)+"/") || strings.HasPrefix(p, dir+"/")
+	})
+}
+
 // piMark says what the settings of pi exclude: the skill on any path by which
 // pi finds it, or another copy with its declared name.
 func piMark(s piSettings, skill skillFile) (mark string, err error) {
@@ -399,7 +430,7 @@ func piMark(s piSettings, skill skillFile) (mark string, err error) {
 		off, err := s.turnsOff(at)
 		switch {
 		case !same:
-			if off || err != nil {
+			if off || err != nil || s.excludesBelow(at) {
 				unread = errNoName
 			}
 			continue
