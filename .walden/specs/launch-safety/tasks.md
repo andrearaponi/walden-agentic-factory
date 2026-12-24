@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-24T00:17:29Z
+last_modified: 2026-12-24T02:08:30Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -152,7 +152,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 10m
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R2.AC4", "R3.AC1", "R3.AC2", "R3.AC6", "R3.AC7", "NFR1", "NFR2"]
 
-- [ ] 4. Store a choice, let it count only after a success, and order it against a `close`
+- [x] 4. Store a choice, let it count only after a success, and order it against a `close`
   - Requirements: `R4.AC3`, `R4.AC8`, `NFR1`, `C1`
   - Design: The last step, What each action of a start relies on, Two starts at once, The order between a start and a close, How the proofs run (The order check, One order for each action)
   - One type in `internal/round` with the seven steps, the store, the success, the way back and the start lock. It takes the clock and the pause of its command. The steps around `state/closed` in `internal/closing/close.go`. The hook, with ten points in a start and three in `close`, is empty in the product. No command uses the type yet, so no round changes its behavior but for the files that a `close` takes away.

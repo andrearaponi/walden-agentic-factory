@@ -187,6 +187,114 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-24T00:17:29Z"
+    },
+    "4": {
+      "task_fingerprint": "sha256:e0d06dc42fd984da4f509f2c87d25e127fdb6e19b8b7ccab41009fbea678ac58",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:812531fc3b90d868d319d61390306ef029091fd20fb6d5deedc624ab8aac62fc"
+      },
+      "requirements_fingerprint": "sha256:e91de46f637622845e20fabd96b4daf07cd38ea6e969996dfea918600ef3b5df",
+      "design_fingerprint": "sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465",
+      "tasks_fingerprint": "sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878",
+      "code_identity": "sha256:812531fc3b90d868d319d61390306ef029091fd20fb6d5deedc624ab8aac62fc",
+      "tree": {
+        "commit": "f2c3a4d92f10c97e3d09b6d52a21f3e18eccf58e",
+        "paths": {
+          "internal/cli/cli.go": "100644:237354885c8691e4e792d48c4e0dcddaf2bbaa35",
+          "internal/cli/close.go": "100644:4dd8212b9313146b6b730d857d65f36b391b7ce1",
+          "internal/closing/close.go": "100644:85acd226837fa2a13039d5de3d777166181bba6e",
+          "internal/closing/launch_safety_test.go": "100644:6ff14c9084ae7a4d3a2481d4bd4b8a5e8b21a952",
+          "internal/closing/mark.go": "100644:fc46b3e669a6032afe89fa6836e72e19eeaa9bd2",
+          "internal/closing/ordercheck/actions.go": "100644:2b2298567f7e033ae43e38caf09f2ec6ca49b8af",
+          "internal/closing/ordercheck/copies.go": "100644:abb4a535290af421858ede014df6605b1d19f9c5",
+          "internal/closing/ordercheck/explore.go": "100644:c8678cda33b7d2af4a69338092a771be68b3b2cc",
+          "internal/closing/ordercheck/parts.go": "100644:bfa2459a768aaa508c21193d7793e2f4ec1eabc2",
+          "internal/closing/ordertest/copieschoice/order_test.go": "100644:fb62056bf947a696e0dd79c8db13df2f5b5a704d",
+          "internal/closing/ordertest/eventfull/order_test.go": "100644:fa5039a8f971ac71b428777c9b49bf465551df04",
+          "internal/closing/ordertest/eventmixed/order_test.go": "100644:2f77b19a722ec710ba64f26d593fb2a66a9ecbb8",
+          "internal/closing/ordertest/order_test.go": "100644:230243f7364eb0f8fe8b526bb1570be5acd4b8fb",
+          "internal/closing/ordertest/pairfull/order_test.go": "100644:4a07c38f78d099b90fcc01ade0ffae0233fa6af9",
+          "internal/closing/ordertest/pairnarrower/order_test.go": "100644:c454e427134c1a1ae485ba7bcb37026f8619918f",
+          "internal/closing/ordertest/pairwider/order_test.go": "100644:d59ea6a5eb1c149f185961467e37f681903bbb52",
+          "internal/round/laststep.go": "100644:04c75e0c9f8a49033f522a21416641fd871877a7",
+          "internal/round/records.go": "100644:e13d0a20e7ad5138bf0ad67d5b0530cbf0011f88",
+          "internal/serve/lock.go": "100644:c67db281295c0f284437dd970e1863378fd0fba2"
+        }
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C1": "sha256:82e591490000133755dbbed2e7dc0b3201bfc0476c8bbae2e566d43053e6ef12",
+          "NFR1": "sha256:e073080a442632af347c8ffaad2fb474cbfb266e7fe1fde94b9530ed103a0930",
+          "R4.AC3": "sha256:1e7a73fc3a27254986fdfb1b94a581bbdfd0aea0d062a51470d7cebee1e8b768",
+          "R4.AC8": "sha256:14ab7cbbc6cff30d8f7d43eade6b7436ac31d57a906cd0c11a0e5abeaef4cf7a"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -timeout 240s -run '^TestLaunchSafety(Actions|CloseSteps)$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafety(Actions|CloseSteps) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==2 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:3bf11030e53ba1b69ff1a1572dfe91fa8c3c7187022e5f1d5db78e314cea1b1d",
+          "duration_ms": 2263
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -p 1 -timeout 480s -run '^TestLaunchSafetyOrder(Widens|Narrows|Same)$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafetyOrder(Widens|Narrows|Same) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==3 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:4ce812b6a5cbc37de2f93572da59084c866fbeabef466988777691b11e171ef8",
+          "duration_ms": 7694
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -p 1 -timeout 480s -run '^TestLaunchSafetyOrder(Event|Pair)$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafetyOrder(Event|Pair) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==2 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:dfaecf9be17a3733a90b67284ae9ee2e41a7e15039099f835ab40a3086348c72",
+          "duration_ms": 352482
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -p 1 -timeout 480s -run '^TestLaunchSafetyOrderCopies(Files|Choice)$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafetyOrderCopies(Files|Choice) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==2 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:b90c86d5ed34335fba12da6313baadfe90c2a5325e3ea1c92ef6524aff38970f",
+          "duration_ms": 103225
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-24T02:08:30Z"
     }
   }
 }
