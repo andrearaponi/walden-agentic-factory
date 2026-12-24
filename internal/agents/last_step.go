@@ -42,6 +42,26 @@ func (b *batch) present(context.Context) ([]string, error) {
 	return names, nil
 }
 
+// Present names the registered workers that are not confirmed absent, for a
+// service start, which has no team command of its own. When Core cannot be
+// asked, none of them is confirmed absent.
+func Present(ctx context.Context, o Options) ([]string, error) {
+	folder, err := round.Open(o.Factory)
+	if err != nil {
+		return nil, err
+	}
+	register, err := folder.Terminals()
+	if err != nil || register == nil {
+		return nil, err
+	}
+	o.Herdr = herdr.Default(o.Herdr)
+	b := &batch{opts: o, folder: folder, reg: register}
+	defer b.close()
+	// A view that is not there confirms nobody absent.
+	_ = b.connect(ctx, []string{"terminal.list"}, false)
+	return b.present(ctx)
+}
+
 // lastStep admits the start and stores its choice, once for all its launches.
 func (b *batch) lastStep(ctx context.Context) error {
 	if b.start.step != nil {

@@ -141,6 +141,25 @@ func (r Records) Exceeds(c Choice) bool {
 	return len(refusal.Records) > 0
 }
 
+// ServiceChoice returns the choice that an export pass of the service of the
+// round sends with, or off with its cause. A start stored a choice before the
+// service was made, so a round without one has lost it.
+func (r Records) ServiceChoice() (Choice, string) {
+	switch r.Active.State {
+	case ChoiceNeverStored:
+		return Choice{}, "the stored choice is lost: " + RecordChoiceFile + " is not there"
+	case ChoiceUnreadable:
+		return Choice{}, "the stored choice cannot be read: " + RecordChoiceFile + ": " + r.Active.Cause
+	}
+	switch parts := r.Active.Parts; {
+	case parts.Tentative != nil:
+		return Choice{}, "the choice of a start that has not succeeded is in " + RecordChoiceFile
+	case parts.Confirmed == nil:
+		return Choice{}, "no choice is confirmed in " + RecordChoiceFile
+	}
+	return r.countedChoice(Choice{}, false)
+}
+
 // MaySend returns nil when a choice is allowed to send: it is supported and
 // does not exceed the active choice.
 func (r Records) MaySend(c Choice) *Refusal {

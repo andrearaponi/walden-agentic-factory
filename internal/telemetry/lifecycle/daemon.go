@@ -50,6 +50,9 @@ type LoopOptions struct {
 	// Settings, when set, is asked before each export. On a refusal, or with
 	// telemetry off, the loop does not export and logs the cause once.
 	Settings func() (telemetry.Settings, error)
+	// Pause, when set, gets the line of each pause and resume in place of the
+	// log of the daemon. The service writes them into its own log.
+	Pause func(line string)
 }
 
 // StartOptions configures StartDaemon.
@@ -239,6 +242,10 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 		}
 	}
 
+	pauseLine := logLine
+	if opts.Pause != nil {
+		pauseLine = func(msg string) { opts.Pause(cfg.Cleaner.Basic(msg)) }
+	}
 	paused := ""
 	// mayExport asks Settings and logs when the export pauses or resumes.
 	mayExport := func() bool {
@@ -252,13 +259,13 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 		}
 		if cause != "" {
 			if cause != paused {
-				logLine("export paused: " + cause)
+				pauseLine("export paused: " + cause)
 				paused = cause
 			}
 			return false
 		}
 		if paused != "" {
-			logLine("export resumed")
+			pauseLine("export resumed")
 			paused = ""
 		}
 		passOpts.Resolved = &allowed

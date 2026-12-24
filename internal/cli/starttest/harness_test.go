@@ -58,6 +58,8 @@ type factory struct {
 	rt                 *herdrtest.Runtime
 	base               []string // the environment of the assistant
 	plan, env, teamTSV []byte   // what init left, with the team of the test
+	// registries ends the processes of each round of the test, by its folder.
+	registries map[string]*telemetrytest.Children
 }
 
 type result struct {
@@ -254,7 +256,23 @@ func chosen(collector, capture string) *round.Choice {
 // telemetry daemons. at registers it before any command of the round.
 func (f *factory) children() {
 	f.t.Helper()
-	telemetrytest.NewChildren(f.bin, f.dir, filepath.Join(f.rt.Bin, "hc")).Register(f.t)
+	registry := telemetrytest.NewChildren(f.bin, f.dir, filepath.Join(f.rt.Bin, "hc"))
+	if f.registries == nil {
+		f.registries = map[string]*telemetrytest.Children{}
+	}
+	f.registries[f.dir] = registry
+	registry.Register(f.t)
+}
+
+// launch starts a command of the round through what ends its processes, so
+// that nothing starts once that has begun.
+func (f *factory) launch(cmd *exec.Cmd) <-chan struct{} {
+	f.t.Helper()
+	done, err := f.registries[f.dir].Start(cmd)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return done
 }
 
 // run runs one command of the round with the environment of the assistant and
@@ -267,13 +285,10 @@ func (f *factory) run(extra []string, args ...string) result {
 	cmd.Dir, cmd.Env = f.dir, append(append([]string{}, f.base...), extra...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	code := 0
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() < 0 {
-			f.t.Fatalf("%v: %v\n%s%s", args, err, out.String(), errOut.String())
-		}
-		code = exit.ExitCode()
+	<-f.launch(cmd)
+	code := cmd.ProcessState.ExitCode()
+	if code < 0 {
+		f.t.Fatalf("%v: %v\n%s%s", args, cmd.ProcessState, out.String(), errOut.String())
 	}
 	return result{code, out.String(), errOut.String()}
 }
@@ -410,22 +425,22 @@ func waitFor(condition func() bool) bool {
 type child struct {
 	cmd    *exec.Cmd
 	output bytes.Buffer
-	done   chan struct{}
+	done   <-chan struct{}
 }
 
 func (f *factory) start(args ...string) *child {
 	f.t.Helper()
-	c := &child{cmd: exec.Command(f.bin, args...), done: make(chan struct{})}
-	c.cmd.Dir, c.cmd.Env = f.dir, f.base
+	return f.startWith(nil, args...)
+}
+
+// startWith is start with what extra adds to the environment of the assistant.
+func (f *factory) startWith(extra []string, args ...string) *child {
+	f.t.Helper()
+	c := &child{cmd: exec.Command(f.bin, args...)}
+	c.cmd.Dir, c.cmd.Env = f.dir, append(append([]string{}, f.base...), extra...)
 	c.cmd.Stdout, c.cmd.Stderr = &c.output, &c.output
 	c.cmd.WaitDelay = waitLimit
-	if err := c.cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
-	go func() {
-		_ = c.cmd.Wait()
-		close(c.done)
-	}()
+	c.done = f.launch(c.cmd)
 	f.t.Cleanup(func() { c.end() })
 	return c
 }

@@ -1,6 +1,10 @@
 package telemetry
 
-import "github.com/andrearaponi/walden-agentic-factory/internal/round"
+import (
+	"errors"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+)
 
 // Sender names who is about to send.
 type Sender int
@@ -10,6 +14,8 @@ const (
 	SendCommand Sender = iota
 	// SendDaemonPass is one export pass of a running telemetry daemon.
 	SendDaemonPass
+	// SendServicePass is one export pass of the service of the round.
+	SendServicePass
 )
 
 // SendSettings answers for what may send: it returns the settings to send
@@ -20,6 +26,9 @@ const (
 // has its own settings, and sends only when its choice is allowed to send.
 func SendSettings(factoryDir string, opts Options, sender Sender) (Settings, error) {
 	lookup, folder := settingsSource(factoryDir, opts)
+	if sender == SendServicePass {
+		return serviceSettings(factoryDir, folder, opts)
+	}
 	opts.sending = true
 	// One reading: the choice that is checked is the choice that is sent.
 	settings := ReadSettings(factoryDir, opts)
@@ -30,6 +39,27 @@ func SendSettings(factoryDir string, opts Options, sender Sender) (Settings, err
 	if refusal := records.MaySend(choiceOf(settings)); refusal != nil {
 		return Settings{}, refusal
 	}
+	return settings, nil
+}
+
+// serviceSettings returns what a pass of the service sends with: the choice of
+// the round while it is confirmed and supported. The settings of the service's
+// environment stay only when they name the same collector, so that no
+// credential goes to another one.
+func serviceSettings(factoryDir string, folder *round.Folder, opts Options) (Settings, error) {
+	choice, cause := folder.Records(false).ServiceChoice()
+	if !choice.On {
+		return Settings{}, errors.New(cause)
+	}
+	settings := ReadSettings(factoryDir, opts)
+	if round.CollectorOf(settings.Endpoint) != choice.Collector {
+		opts.LookupEnv = func(string) (string, bool) { return "", false }
+		settings = ReadSettings(factoryDir, opts)
+		if round.CollectorOf(settings.Endpoint) != choice.Collector {
+			return Settings{}, errors.New("factory.env records another collector than " + choice.Collector + " in OTEL_EXPORTER_OTLP_ENDPOINT")
+		}
+	}
+	settings.Capture, settings.SDKDisabled, settings.Off = choice.Capture, "", ""
 	return settings, nil
 }
 

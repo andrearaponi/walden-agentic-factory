@@ -25,25 +25,58 @@ var program struct {
 	err   error
 }
 
+// others are the programs of BuildPackage, by their package.
+var others struct {
+	sync.Mutex
+	built map[string]*Program
+	dirs  []string
+}
+
 // BuildProgram builds the command of the repository, once for each test binary.
 // The test binary removes it with RemoveProgram when its tests have run.
 func BuildProgram(t testing.TB) *Program {
 	t.Helper()
-	program.Do(func() { program.built, program.dir, program.err = build() })
+	program.Do(func() { program.built, program.dir, program.err = build("./cmd/factory") })
 	if program.err != nil {
 		t.Fatal(program.err)
 	}
 	return program.built
 }
 
-// RemoveProgram removes what BuildProgram built.
+// BuildPackage builds another command of the repository, such as one under a
+// testdata folder, once for each test binary. RemoveProgram removes it too.
+// The package is a path from the root of the repository.
+func BuildPackage(t testing.TB, pkg string) *Program {
+	t.Helper()
+	others.Lock()
+	defer others.Unlock()
+	if built := others.built[pkg]; built != nil {
+		return built
+	}
+	built, dir, err := build(pkg)
+	others.dirs = append(others.dirs, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if others.built == nil {
+		others.built = map[string]*Program{}
+	}
+	others.built[pkg] = built
+	return built
+}
+
+// RemoveProgram removes what BuildProgram and BuildPackage built.
 func RemoveProgram() {
-	if program.dir != "" {
-		_ = os.RemoveAll(program.dir)
+	others.Lock()
+	defer others.Unlock()
+	for _, dir := range append(others.dirs, program.dir) {
+		if dir != "" {
+			_ = os.RemoveAll(dir)
+		}
 	}
 }
 
-func build() (*Program, string, error) {
+func build(pkg string) (*Program, string, error) {
 	root, err := os.Getwd()
 	if err != nil {
 		return nil, "", err
@@ -62,11 +95,11 @@ func build() (*Program, string, error) {
 		return nil, "", err
 	}
 	path := filepath.Join(dir, "factory")
-	cmd := exec.Command("go", "build", "-o", path, "./cmd/factory")
+	cmd := exec.Command("go", "build", "-o", path, pkg)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=readonly", "GOWORK=off", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, dir, fmt.Errorf("go build ./cmd/factory: %v\n%s", err, out)
+		return nil, dir, fmt.Errorf("go build %s: %v\n%s", pkg, err, out)
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {

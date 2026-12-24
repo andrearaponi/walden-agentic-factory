@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
@@ -18,6 +19,14 @@ const (
 	serveLockFile  = "serve.lock"
 	servePIDFile   = "serve.pid"
 	watchStateFile = "serve-watch.json"
+
+	// ownLooks and ownLook are the looks of a service at its own lock.
+	ownLooks = 5
+	ownLook  = 5 * time.Millisecond
+
+	// earlierUnknown is the warning of a start that finds live workers and no
+	// stored choice.
+	earlierUnknown = "workers of this round are live and no telemetry choice is stored, as an earlier version leaves it: their commands follow the choice of this start from now on"
 )
 
 // ErrServeAlreadyRunning indicates another process already holds state/serve.lock.
@@ -57,32 +66,48 @@ type ServeLock struct {
 
 // AcquireLock validates state/ exists, takes a non-blocking exclusive flock on
 // state/serve.lock, and atomically writes the current PID to state/serve.pid.
+// It is the two steps of a service, one right after the other.
 func AcquireLock(factoryDir string) (*ServeLock, error) {
+	lock, err := takeLock(factoryDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := lock.publish(); err != nil {
+		lock.Release()
+		return nil, err
+	}
+	return lock, nil
+}
+
+// takeLock takes state/serve.lock and takes away the process ID that an earlier
+// service may have left. A look at the lock holds it for a moment, so with a
+// pause a lock that is found taken is tried again before it counts.
+func takeLock(factoryDir string, pause func()) (*ServeLock, error) {
 	stateDir := filepath.Join(factoryDir, "state")
 	info, err := os.Stat(stateDir)
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%s has no folder state/", factoryDir)
 	}
-
-	f, err := tryLockServe(stateDir, true)
-	if err != nil {
-		if errors.Is(err, ErrServeAlreadyRunning) {
+	for look := 1; ; look++ {
+		f, err := tryLockServe(stateDir, true)
+		if err == nil {
+			RemoveServePID(stateDir, 0)
+			return &ServeLock{file: f, stateDir: stateDir, pid: os.Getpid()}, nil
+		}
+		if !errors.Is(err, ErrServeAlreadyRunning) {
+			return nil, err
+		}
+		if pause == nil || look == ownLooks {
 			return nil, &AlreadyRunningError{PID: ReadServePID(stateDir)}
 		}
-		return nil, err
+		pause()
 	}
+}
 
-	pid := os.Getpid()
-	if err := WriteAtomic(stateDir, servePIDFile, []byte(fmt.Sprintf("%d\n", pid))); err != nil {
-		releaseFlock(f)
-		return nil, err
-	}
-
-	return &ServeLock{
-		file:     f,
-		stateDir: stateDir,
-		pid:      pid,
-	}, nil
+// publish writes the process ID: from then on the service has made its last
+// look.
+func (l *ServeLock) publish() error {
+	return WriteAtomic(l.stateDir, servePIDFile, []byte(fmt.Sprintf("%d\n", l.pid)))
 }
 
 // tryLockServe attempts a non-blocking exclusive flock on state/serve.lock.

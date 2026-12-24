@@ -106,7 +106,8 @@ type LastStep struct {
 	published bool
 	serving   bool
 	earlier   bool
-	closed    bool // the round was closed when an ungated start was admitted
+	closed    bool        // the round was closed when an ungated start was admitted
+	found     serviceSeen // the service that check 4 saw
 }
 
 // Overtaken is a start that cannot succeed any more.
@@ -163,6 +164,66 @@ func (s *LastStep) Look(ctx context.Context) error {
 	s.state = filepath.Join(s.folder.RealDir, "state")
 	_, err := s.judge(ctx)
 	return err
+}
+
+// ServiceRuns reports whether check 4 of Take saw a service.
+func (s *LastStep) ServiceRuns() bool { return s.found.runs }
+
+// ServiceNow looks at the lock of the service again.
+func (s *LastStep) ServiceNow(ctx context.Context) (bool, error) {
+	return s.lockTaken(ctx, filepath.Join(s.state, "serve.lock"))
+}
+
+// DaemonNow looks at the lock of the telemetry daemon.
+func (s *LastStep) DaemonNow(ctx context.Context) (bool, error) {
+	return s.lockTaken(ctx, filepath.Join(s.state, "telemetry", "daemon.lock"))
+}
+
+// LockFile is the open state/ folder that holds the start lock, for the child
+// of serve --detach.
+func (s *LastStep) LockFile() *os.File { return s.lock }
+
+// Join takes the start lock shared for the child of serve --detach, beside its
+// parent. The child makes no file of its own and records no success.
+func (s *LastStep) Join(ctx context.Context) error {
+	s.folder = *s.Folder.withRealDir()
+	s.state = filepath.Join(s.folder.RealDir, "state")
+	deadline := s.now().Add(startWait)
+	for {
+		taken, err := s.tryLock(false)
+		if err != nil || taken {
+			return err
+		}
+		if err := s.moment(ctx, deadline); err != nil {
+			return err
+		}
+	}
+}
+
+// LastLook is what a child looks at between the lock of its service and the
+// publication of its process ID: the file of its parent, which a close and a
+// later start take away, the closed round, and the choice.
+func (s *LastStep) LastLook(parent int) error {
+	s.hook(PointLastLook)
+	entries, err := os.ReadDir(s.state)
+	if err != nil {
+		return s.cannotSave("state", err)
+	}
+	prefix := StartFilePrefix + strconv.Itoa(parent) + "-"
+	if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), prefix) }) {
+		return errors.New("the start of this service was overtaken, or its parent has died")
+	}
+	if cause := s.closedBy(); cause != "" {
+		return errors.New("the round is closed: " + cause)
+	}
+	active := ReadActiveChoice(s.folder.RealDir)
+	switch {
+	case active.State == ChoiceUnreadable:
+		return unreadableChoice(active)
+	case active.State != ChoiceStored || !active.Parts.holds(s.Choice):
+		return errors.New("the stored choice is not the one of this service: " + RecordChoiceFile)
+	}
+	return nil
 }
 
 // errNotHeld sends a start that has the shared lock to the exclusive one.
@@ -277,6 +338,7 @@ func (s *LastStep) lastStep(ctx context.Context) error {
 		return err
 	}
 	active, content, register, service := seen.active, seen.content, seen.register, seen.service
+	s.found = service
 
 	// 4. The refusals that are left.
 	if s.Refusals != nil {
@@ -504,6 +566,21 @@ func (s *LastStep) Succeed() error {
 		return s.overtaken("")
 	}
 	return &NotRecorded{Cause: causeOf(err)}
+}
+
+// Lost returns *Overtaken when the start cannot succeed any more, and nil
+// while it can.
+func (s *LastStep) Lost() error {
+	if cause := s.closedBy(); cause != "" {
+		if cause == closedByFile {
+			cause = "a close began while it ran"
+		}
+		return s.overtaken(cause)
+	}
+	if !s.ownThere() {
+		return s.overtaken("")
+	}
+	return nil
 }
 
 // overtaken names why a start cannot succeed any more and what is stored now.

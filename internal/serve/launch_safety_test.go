@@ -1,0 +1,323 @@
+package serve
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+)
+
+// Nothing listens here and nothing in these tests sends.
+const lookCollector = "http://127.0.0.1:9"
+
+var (
+	lookStored = round.Choice{On: true, Collector: lookCollector, Capture: "metadata"}
+	lookOther  = round.Choice{On: true, Collector: lookCollector, Capture: "full"}
+)
+
+// lookRound is a round with a confirmed choice and nothing that runs.
+func lookRound(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := round.StoredParts{Confirmed: &lookStored}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{"state/" + round.ChoiceDir + "/" + round.ChoiceFile: content, "factory.env": nil, "team.tsv": nil} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// held is a lock that the test holds and lets go of at one pause of a command.
+type held struct {
+	t    *testing.T
+	path string
+	file *os.File
+	// at is the pause that lets go, or 0 for none of them.
+	at, pauses int
+}
+
+func hold(t *testing.T, path string, at int) *held {
+	t.Helper()
+	h := &held{t: t, path: path, at: at}
+	h.take()
+	t.Cleanup(h.release)
+	return h
+}
+
+func (h *held) take() {
+	if err := os.MkdirAll(filepath.Dir(h.path), 0o700); err != nil {
+		h.t.Error(err)
+		return
+	}
+	file, err := os.OpenFile(h.path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err == nil {
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
+		h.t.Error(err)
+	}
+	h.file = file
+}
+
+func (h *held) release() {
+	if h.file != nil {
+		_ = h.file.Close()
+		h.file = nil
+	}
+}
+
+func (h *held) pause() {
+	h.pauses++
+	if h.pauses == h.at {
+		h.release()
+	}
+}
+
+// after is the clock of a command: a pause of a look ends at once, after what
+// the test does at it. Every other wait takes its time.
+func after(pause func()) func(time.Duration) <-chan time.Time {
+	return func(d time.Duration) <-chan time.Time {
+		if d != ownLook {
+			return time.After(d)
+		}
+		pause()
+		now := make(chan time.Time, 1)
+		now <- time.Time{}
+		return now
+	}
+}
+
+// TestLaunchSafetyLooks: a lock that is found taken is tried five times before
+// it counts, so a lock that is let go at any of the four pauses counts for
+// nothing.
+func TestLaunchSafetyLooks(t *testing.T) {
+	for at := 0; at <= 4; at++ {
+		name := "let go at pause " + strconv.Itoa(at)
+		wantPauses, taken := at, false
+		if at == 0 {
+			name, wantPauses, taken = "held through every look", 4, true
+		}
+		for _, look := range []struct {
+			name string
+			run  func(t *testing.T, step *round.LastStep) error
+		}{
+			{"check 4", func(t *testing.T, step *round.LastStep) error { return step.Look(context.Background()) }},
+			{"the last step", func(t *testing.T, step *round.LastStep) error {
+				err := step.Take(context.Background())
+				step.Close()
+				return err
+			}},
+		} {
+			t.Run(look.name+", "+name, func(t *testing.T) {
+				dir := lookRound(t)
+				service := hold(t, filepath.Join(dir, "state", serveLockFile), at)
+				folder, err := round.Open(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Another choice is refused exactly when a service runs.
+				err = look.run(t, &round.LastStep{Folder: folder, Choice: lookOther, Service: true, After: after(service.pause)})
+				if service.pauses != wantPauses || (err != nil) != taken {
+					t.Fatalf("%d pauses, %v", service.pauses, err)
+				}
+				if taken && !strings.Contains(err.Error(), "the service runs") {
+					t.Fatal(err)
+				}
+			})
+		}
+
+		t.Run("the lock of the service, "+name, func(t *testing.T) {
+			dir := lookRound(t)
+			service := hold(t, filepath.Join(dir, "state", serveLockFile), at)
+			lock, err := takeLock(dir, service.pause)
+			lock.Release()
+			var already *AlreadyRunningError
+			if service.pauses != wantPauses || errors.As(err, &already) != taken || !taken && err != nil {
+				t.Fatalf("%d pauses, %v", service.pauses, err)
+			}
+		})
+
+		t.Run("after the child has ended, "+name, func(t *testing.T) {
+			dir := lookRound(t)
+			folder, err := round.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The child is a program that ends at once. The lock is taken
+			// after check 4 saw no service, and before the child is made.
+			child := filepath.Join(dir, "child")
+			if err := os.WriteFile(child, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var service *held
+			step := &round.LastStep{Folder: folder, Choice: lookStored, After: after(func() {
+				if service != nil {
+					service.pause()
+				}
+			})}
+			step.Hook = func(p round.StartPoint) {
+				if p == round.PointRefusals {
+					service = hold(t, filepath.Join(dir, "state", serveLockFile), at)
+				}
+			}
+			out, err := StartDetached(context.Background(), StartOptions{
+				Config: Config{Factory: dir}, Executable: child, Start: step,
+				LookupEnv: func(string) (string, bool) { return "", false }, After: step.After,
+			})
+			if service == nil {
+				t.Fatalf("the start did not come to its refusals: %q %v", out, err)
+			}
+			switch {
+			case service.pauses != wantPauses:
+				t.Fatalf("%d pauses, %q %v", service.pauses, out, err)
+			case taken && (err != nil || out != "serve: already running (pid unknown)\n"):
+				t.Fatalf("beside a service: %q %v", out, err)
+			case !taken && (err == nil || !strings.Contains(err.Error(), "did not start")):
+				t.Fatalf("with no service: %q %v", out, err)
+			}
+		})
+	}
+}
+
+// TestLaunchSafetyDaemonLook: a service that gets ready holds the lock of the
+// daemon, so a daemon counts only when a second look at the service still finds
+// none.
+func TestLaunchSafetyDaemonLook(t *testing.T) {
+	for _, gets := range []bool{true, false} {
+		name := "a service gets ready during the look"
+		if !gets {
+			name = "a daemon and no service"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := lookRound(t)
+			folder, err := round.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hold(t, filepath.Join(dir, "state", "telemetry", "daemon.lock"), 0)
+			service := &held{t: t, path: filepath.Join(dir, "state", serveLockFile)}
+			t.Cleanup(service.release)
+			pauses := 0
+			clock := after(func() {
+				pauses++
+				if gets && service.file == nil {
+					service.take()
+				}
+			})
+			// The program is never run: both starts end before their child.
+			program := filepath.Join(dir, "child")
+			if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 97\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, err := StartDetached(context.Background(), StartOptions{
+				Config: Config{Factory: dir}, Executable: program,
+				Start: &round.LastStep{Folder: folder, Choice: lookStored, After: clock},
+				LookupEnv: func(name string) (string, bool) {
+					if name == "OTEL_EXPORTER_OTLP_ENDPOINT" {
+						return lookCollector, true
+					}
+					return "", false
+				},
+			})
+			if pauses == 0 {
+				t.Fatalf("the look at the daemon did not pause: %q %v", out, err)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, "state", serveLogFile)); !errors.Is(statErr, fs.ErrNotExist) {
+				t.Fatalf("the start went on to its child: %v", statErr)
+			}
+			if gets {
+				if err != nil || out != "serve: already running (pid unknown)\n" {
+					t.Fatalf("%q %v", out, err)
+				}
+				return
+			}
+			var daemon *DaemonRunningError
+			if !errors.As(err, &daemon) || !strings.Contains(err.Error(), "telemetry daemon already running") {
+				t.Fatalf("%q %v", out, err)
+			}
+		})
+	}
+}
+
+// TestLaunchSafetyDaemonLookCopy: without the second look the start beside a
+// service that gets ready names the daemon, and the test of the look says so.
+func TestLaunchSafetyDaemonLookCopy(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := t.TempDir()
+	for _, name := range []string{"go.mod", "skill.go", "SKILL.md", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, name), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if entry.Name() == "testdata" {
+					return fs.SkipDir
+				}
+				return os.MkdirAll(filepath.Join(copied, rel), 0o755)
+			}
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(copied, rel), content, 0o644)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := filepath.Join(copied, "internal", "serve", "lifecycle.go")
+	content, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const second = "if found, err = step.ServiceNow(ctx); err != nil || found {\n						return err\n					}\n"
+	if n := strings.Count(string(content), second); n != 1 {
+		t.Fatalf("the second look is there %d times", n)
+	}
+	if err := os.WriteFile(source, []byte(strings.Replace(string(content), second, "", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	binary := filepath.Join(copied, "serve.test")
+	build := exec.Command("go", "test", "-c", "-o", binary, "./internal/serve")
+	build.Dir = copied
+	build.Env = append(os.Environ(), "GOFLAGS=-mod=readonly", "GOPROXY=off", "GOTOOLCHAIN=local")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("the copy does not build: %v\n%s", err, output)
+	}
+	check := exec.Command(binary, "-test.v", "-test.run", "^TestLaunchSafetyDaemonLook$", "-test.timeout", "100s")
+	check.Dir = filepath.Join(copied, "internal", "serve")
+	output, err := check.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "telemetry daemon already running") ||
+		!strings.Contains(string(output), "--- FAIL: TestLaunchSafetyDaemonLook/a_service_gets_ready_during_the_look") ||
+		strings.Contains(string(output), "--- FAIL: TestLaunchSafetyDaemonLook/a_daemon_and_no_service") {
+		t.Fatalf("the copy was not caught: %v\n%s", err, output)
+	}
+}

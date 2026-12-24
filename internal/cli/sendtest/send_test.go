@@ -450,6 +450,10 @@ func TestLaunchSafetyR3AC10(t *testing.T) {
 	if round.Closed(f.dir, nil) {
 		t.Fatal("an export closed the round")
 	}
+	// A start in the opened round raises the choice.
+	f.ok(shell(), "serve", "--detach", "--interval", "0.1", "--sample-interval", "60")
+	f.ok(nil, "serve", "--stop")
+	f.expectSends("opened again, with a start", col, shell(), true)
 }
 
 // pauses counts the lines of daemon.log that say that the export paused, and

@@ -1,6 +1,7 @@
 package telemetrytest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -25,10 +26,12 @@ import (
 // --factory.
 
 const (
-	childGrace  = 20 * time.Second // clock-bound
-	childMargin = 30 * time.Second // clock-bound
-	childPoll   = 20 * time.Millisecond
-	logTail     = 64 * 1024
+	childGrace   = 20 * time.Second // clock-bound
+	childMargin  = 30 * time.Second // clock-bound
+	childInspect = 5 * time.Second  // clock-bound
+	childDrain   = time.Second      // clock-bound
+	childPoll    = 20 * time.Millisecond
+	logTail      = 64 * 1024
 )
 
 // Reporter is the part of a test that Register needs.
@@ -49,14 +52,21 @@ type Children struct {
 	// when its service has ended.
 	Connector string
 
-	grace, margin time.Duration
-	pgrepPath     string
-	psPath        string
+	// grace is one wait for a process to end, margin the time before the
+	// deadline of a test that its teardown needs, and inspect one answer of
+	// pgrep or ps.
+	grace, margin, inspect time.Duration
+	pgrepPath              string
+	psPath                 string
 	// Seams of the test of this file.
-	pgrep func(pattern string) ([]int, error)
-	ps    func(pid int) (string, error)
+	pgrep func(ctx context.Context, pattern string) ([]int, error)
+	ps    func(ctx context.Context, pid int) (string, error)
 
+	// turn lets one teardown at a time run. mu guards the rest, and is never
+	// held while a teardown waits.
+	turn   chan struct{}
 	mu     sync.Mutex
+	closed bool
 	starts []*startedCommand
 }
 
@@ -69,21 +79,41 @@ type startedCommand struct {
 func NewChildren(program, factory, connector string) *Children {
 	c := &Children{
 		Program: program, Factory: factory, Connector: connector,
-		grace: childGrace, margin: childMargin,
-		pgrepPath: "pgrep", psPath: "ps",
+		grace: childGrace, margin: childMargin, inspect: childInspect,
+		pgrepPath: "pgrep", psPath: "ps", turn: make(chan struct{}, 1),
 	}
 	c.pgrep, c.ps = c.runPgrep, c.runPs
 	return c
 }
 
+// limit bounds one teardown as a whole, its waits and its inspections: the
+// margin less a sixth, which is left to reap and to report.
+func (c *Children) limit() time.Duration { return c.margin - c.margin/6 }
+
+// close refuses every later start.
+func (c *Children) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+}
+
 // Register ends the children when the test ends, on every way out, and before
 // a deadline of the test. Call it before the first start, and after the folder
 // of the round was made with t.TempDir, so that it runs before the folder goes.
+// A test whose deadline leaves no time for a teardown starts nothing: it fails
+// here, and Start refuses.
 func (c *Children) Register(t Reporter) {
 	var watch *time.Timer
+	refused := ""
 	if deadline, ok := t.(interface{ Deadline() (time.Time, bool) }); ok {
 		if at, has := deadline.Deadline(); has {
-			watch = time.AfterFunc(time.Until(at)-c.margin, func() { _ = c.End() })
+			if left := time.Until(at) - c.margin; left > 0 {
+				watch = time.AfterFunc(left, func() { _ = c.End() })
+			} else {
+				c.close()
+				refused = fmt.Sprintf("teardown of %s: the test ends in %s and its processes need %s to be ended safely: nothing is started",
+					c.Factory, time.Until(at).Round(time.Second), c.margin)
+			}
 		}
 	}
 	t.Cleanup(func() {
@@ -97,12 +127,27 @@ func (c *Children) Register(t Reporter) {
 			c.WriteLogs(t)
 		}
 	})
+	if refused == "" {
+		return
+	}
+	if fatal, ok := t.(interface{ Fatalf(string, ...any) }); ok {
+		fatal.Fatalf("%s", refused)
+		return
+	}
+	t.Errorf("%s", refused)
 }
 
 // Start starts a command of the test whose end the test does not wait for
 // right away. End ends it by its handle. The channel is closed when it has
-// ended; cmd.ProcessState then says how.
+// ended; cmd.ProcessState then says how. After End nothing starts.
 func (c *Children) Start(cmd *exec.Cmd) (<-chan struct{}, error) {
+	// The lock is held over the start: a teardown either finds the command or
+	// has refused it.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, errors.New("the processes of this round are being ended: nothing more is started")
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -111,9 +156,7 @@ func (c *Children) Start(cmd *exec.Cmd) (<-chan struct{}, error) {
 		_ = cmd.Wait()
 		close(started.done)
 	}()
-	c.mu.Lock()
 	c.starts = append(c.starts, started)
-	c.mu.Unlock()
 	return started.done, nil
 }
 
@@ -154,12 +197,25 @@ func tail(path string, limit int64) (string, error) {
 
 // End ends the start commands that still run, then the services and daemons of
 // the round, and waits for the connector. It reports what it could not end.
+// The whole of it, also the wait for a teardown that runs, has one limit.
+// When that is over it signals nothing more and says so.
 func (c *Children) End() error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.limit())
+	defer cancel()
+	c.close()
+	select {
+	case c.turn <- struct{}{}:
+		defer func() { <-c.turn }()
+	case <-ctx.Done():
+		return fmt.Errorf("teardown of %s: another teardown is not over within the limit", c.Factory)
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	starts := c.starts
+	c.starts = nil
+	c.mu.Unlock()
 	var failures []error
 
-	for _, started := range c.starts {
+	for _, started := range starts {
 		select {
 		case <-started.done:
 			continue
@@ -168,11 +224,12 @@ func (c *Children) End() error {
 		_ = started.cmd.Process.Kill()
 		select {
 		case <-started.done:
+			continue
 		case <-time.After(c.grace):
-			failures = append(failures, fmt.Errorf("the start command %d did not end", started.cmd.Process.Pid))
+		case <-ctx.Done():
 		}
+		failures = append(failures, fmt.Errorf("the start command %d did not end", started.cmd.Process.Pid))
 	}
-	c.starts = nil
 
 	folders := spellings(c.Factory)
 	round := target{
@@ -181,7 +238,7 @@ func (c *Children) End() error {
 		operations: []string{"serve", "telemetry daemon"},
 		folders:    folders,
 	}
-	if err := c.end(round); err != nil {
+	if err := c.end(ctx, round); err != nil {
 		failures = append(failures, err)
 	}
 
@@ -192,13 +249,13 @@ func (c *Children) End() error {
 			programs:   programs,
 			operations: []string{"connect"},
 		}
-		left, err := c.await(connector.pattern, nil)
+		left, err := c.await(ctx, connector.pattern, nil)
 		switch {
 		case err != nil:
 			failures = append(failures, err)
 		case len(left) > 0:
 			failures = append(failures, fmt.Errorf("the connector %s did not end with its service", c.Connector))
-			if err := c.end(connector); err != nil {
+			if err := c.end(ctx, connector); err != nil {
 				failures = append(failures, err)
 			}
 		}
@@ -259,19 +316,19 @@ func alternatives(paths []string) string {
 
 // end interrupts the processes that agree with the target, kills those that
 // stay, and waits until pgrep names none with the folder of the target.
-func (c *Children) end(t target) error {
+func (c *Children) end(ctx context.Context, t target) error {
 	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGKILL} {
-		pids, err := c.pgrep(t.pattern)
+		pids, err := c.pgrep(ctx, t.pattern)
 		if err != nil {
 			return err
 		}
 		var signalled []int
 		for _, pid := range pids {
-			command, err := c.ps(pid)
+			command, err := c.ps(ctx, pid)
 			if err != nil {
 				return err
 			}
-			again, err := c.pgrep(t.pattern)
+			again, err := c.pgrep(ctx, t.pattern)
 			if err != nil {
 				return err
 			}
@@ -284,6 +341,9 @@ func (c *Children) end(t target) error {
 			if !t.agrees(command) {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("the limit of the teardown is over before process %d was signalled: %w", pid, err)
+			}
 			if err := syscall.Kill(pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
 				return fmt.Errorf("signal process %d: %w", pid, err)
 			}
@@ -292,11 +352,15 @@ func (c *Children) end(t target) error {
 		if len(signalled) == 0 {
 			break
 		}
-		if _, err := c.await(t.pattern, signalled); err != nil {
+		left, err := c.await(ctx, t.pattern, signalled)
+		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil && len(left) > 0 {
+			return fmt.Errorf("the limit of the teardown is over and processes %v still run: %w", left, err)
+		}
 	}
-	left, err := c.await(t.pattern, nil)
+	left, err := c.await(ctx, t.pattern, nil)
 	if err != nil {
 		return err
 	}
@@ -308,10 +372,10 @@ func (c *Children) end(t target) error {
 
 // await waits, with a limit, until pgrep names none of the processes in only,
 // or none at all when only is nil, and returns those that are left.
-func (c *Children) await(pattern string, only []int) ([]int, error) {
+func (c *Children) await(ctx context.Context, pattern string, only []int) ([]int, error) {
 	limit := time.After(c.grace)
 	for {
-		pids, err := c.pgrep(pattern)
+		pids, err := c.pgrep(ctx, pattern)
 		if err != nil {
 			return nil, err
 		}
@@ -324,13 +388,29 @@ func (c *Children) await(pattern string, only []int) ([]int, error) {
 		select {
 		case <-limit:
 			return pids, nil
+		case <-ctx.Done():
+			return pids, nil
 		case <-time.After(childPoll):
 		}
 	}
 }
 
-func (c *Children) runPgrep(pattern string) ([]int, error) {
-	out, err := exec.Command(c.pgrepPath, "-f", pattern).Output()
+// answer runs one inspection, with a limit of its own inside that of the
+// teardown. A program that leaves its output to another one is not waited for.
+func (c *Children) answer(ctx context.Context, path string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.inspect)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = childDrain
+	out, err := cmd.Output()
+	if late := ctx.Err(); late != nil {
+		return nil, fmt.Errorf("%s did not answer in time: %w", filepath.Base(path), late)
+	}
+	return out, err
+}
+
+func (c *Children) runPgrep(ctx context.Context, pattern string) ([]int, error) {
+	out, err := c.answer(ctx, c.pgrepPath, "-f", pattern)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return nil, nil // no process matches
@@ -350,8 +430,8 @@ func (c *Children) runPgrep(pattern string) ([]int, error) {
 }
 
 // runPs returns the command line of one process, or "" when ps names none.
-func (c *Children) runPs(pid int) (string, error) {
-	out, err := exec.Command(c.psPath, "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+func (c *Children) runPs(ctx context.Context, pid int) (string, error) {
+	out, err := c.answer(ctx, c.psPath, "-ww", "-o", "command=", "-p", strconv.Itoa(pid))
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return "", nil

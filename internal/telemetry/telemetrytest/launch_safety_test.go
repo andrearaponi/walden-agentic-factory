@@ -2,6 +2,7 @@ package telemetrytest
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -100,6 +101,18 @@ func (f *fakeTest) end() {
 	for i := len(f.cleanups) - 1; i >= 0; i-- {
 		f.cleanups[i]()
 	}
+}
+
+// stoppingTest is a test that Register can stop, as a *testing.T.
+type stoppingTest struct {
+	*fakeTest
+	fatal    []string
+	cleanups int // registered when the test was stopped
+}
+
+func (f *stoppingTest) Fatalf(format string, args ...any) {
+	f.failed, f.cleanups = true, len(f.fakeTest.cleanups)
+	f.fatal = append(f.fatal, fmt.Sprintf(format, args...))
 }
 
 // waiting is one waiter process as the test sees it: it holds a pipe of the
@@ -302,10 +315,10 @@ func TestLaunchSafetyTeardown(t *testing.T) {
 		ft := setUp(t, c, false, &service)
 		p, cmd := run(t, waiter, serveArgs(dir)...)
 		service = p
-		c.ps = func(pid int) (string, error) {
+		c.ps = func(ctx context.Context, pid int) (string, error) {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
-			return c.runPs(pid)
+			return c.runPs(ctx, pid)
 		}
 		ft.end()
 		noError(t, ft)
@@ -419,8 +432,110 @@ func TestLaunchSafetyTeardown(t *testing.T) {
 		if _, err := service.lines.ReadByte(); !errors.Is(err, io.EOF) {
 			t.Fatalf("the child was not ended before the deadline of the test: %v", err)
 		}
+		// The deadline has ended the round: nothing starts after it.
+		late := exec.Command(waiter, serveArgs(dir)...)
+		if done, err := c.Start(late); err == nil || done != nil || late.Process != nil {
+			t.Error("a command started after the children were ended for the deadline")
+			if late.Process != nil {
+				_ = late.Process.Kill()
+			}
+		}
 		ft.end()
 		noError(t, ft)
+	})
+
+	t.Run("a test that could not be torn down in time starts nothing", func(t *testing.T) {
+		for _, stops := range []bool{false, true} {
+			dir := folder(t, fmt.Sprintf("round-%v", stops))
+			c := children(dir)
+			c.margin = 10 * time.Second                                       // clock-bound
+			ft := &fakeTest{deadline: time.Now().Add(c.margin - time.Second)} // clock-bound
+			stopping := &stoppingTest{fakeTest: ft}
+			if stops {
+				c.Register(stopping)
+			} else {
+				c.Register(ft)
+			}
+			said := ft.errors
+			if stops {
+				said = stopping.fatal
+				if stopping.cleanups == 0 {
+					t.Error("the test was stopped before the teardown was registered")
+				}
+			}
+			if len(said) != 1 || !strings.Contains(said[0], "nothing is started") {
+				t.Errorf("stops %v: the refusal = %q", stops, said)
+			}
+			cmd := exec.Command(waiter, serveArgs(dir)...)
+			if done, err := c.Start(cmd); err == nil || done != nil || cmd.Process != nil {
+				t.Errorf("stops %v: a command started", stops)
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+				}
+			}
+			before := len(ft.errors)
+			ft.end()
+			if len(ft.errors) != before {
+				t.Errorf("stops %v: errors = %v", stops, ft.errors)
+			}
+		}
+	})
+
+	t.Run("a pgrep or a ps that does not answer", func(t *testing.T) {
+		dir := folder(t, "round")
+		service, _ := run(t, waiter, serveArgs(dir)...)
+		stalled := filepath.Join(filepath.Dir(dir), "stalled")
+		if err := os.WriteFile(stalled, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, program := range []string{"pgrep", "ps"} {
+			c := children(dir)
+			c.margin, c.inspect = 6*time.Second, 2*time.Second // clock-bound
+			if program == "pgrep" {
+				c.pgrepPath = stalled
+			} else {
+				c.psPath = stalled
+			}
+			// Two teardowns at once, as the deadline and the end of a test
+			// make them: both come back.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- c.End() }()
+			}
+			for range 2 {
+				select {
+				case err := <-results:
+					if err == nil || !strings.Contains(err.Error(), "in time") && !strings.Contains(err.Error(), "within the limit") {
+						t.Errorf("a %s that does not answer: %v", program, err)
+					}
+				case <-time.After(2 * c.margin): // clock-bound
+					t.Fatalf("a %s that does not answer: the teardown did not come back", program)
+				}
+			}
+		}
+		if service.ended() {
+			t.Error("a signal was sent without a check of the process")
+		}
+	})
+
+	t.Run("a teardown that the waits would make longer than its limit", func(t *testing.T) {
+		dir := folder(t, "round")
+		service, _ := run(t, waiter, serveArgs(dir, "--ignore-interrupt")...)
+		c := children(dir)
+		c.margin, c.grace = 3*time.Second, time.Minute // clock-bound
+		result := make(chan error, 1)
+		go func() { result <- c.End() }()
+		select {
+		case err := <-result:
+			if err == nil || !strings.Contains(err.Error(), "limit of the teardown") && !strings.Contains(err.Error(), "in time") {
+				t.Errorf("End = %v, want the limit of the teardown", err)
+			}
+		case <-time.After(c.margin): // clock-bound
+			t.Fatal("the teardown did not end at its limit")
+		}
+		if service.ended() {
+			t.Error("a process was killed after the limit of the teardown")
+		}
 	})
 
 	t.Run("processes that are not children of the round", func(t *testing.T) {
