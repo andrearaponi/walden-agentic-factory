@@ -36,7 +36,7 @@ func SendSettings(factoryDir string, opts Options, sender Sender) (Settings, err
 		return settings, nil
 	}
 	records := folder.Records(false)
-	if refusal := records.MaySend(choiceOf(settings)); refusal != nil {
+	if refusal := records.MaySend(ChoiceOf(settings)); refusal != nil {
 		return Settings{}, refusal
 	}
 	return settings, nil
@@ -63,7 +63,8 @@ func serviceSettings(factoryDir string, folder *round.Folder, opts Options) (Set
 	return settings, nil
 }
 
-func choiceOf(s Settings) round.Choice {
+// ChoiceOf is the telemetry choice that settings give.
+func ChoiceOf(s Settings) round.Choice {
 	values := map[string]string{
 		"OTEL_SDK_DISABLED":           s.SDKDisabled,
 		"OTEL_EXPORTER_OTLP_ENDPOINT": s.Endpoint,
