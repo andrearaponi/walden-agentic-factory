@@ -44,14 +44,14 @@ The approved requirements hold the words and the numbers of every check, and the
 **Where things run.**
 
 - *In a separate Linux place*, which has a process space of its own, and never on the machine itself: every whole package, every test that was there before, every script in `tests/`, lint included, and every mutation. The assistant runs them.
-- *A browser, and a `factory view` that is started for it*, run in such a place too, and only after the assistant has checked how each of them starts and how each ends.
+- *A browser, and a `factory view` that is started for it*, run in an isolated place, as the design has it. That is a browser which is already installed, with a home, a profile and a working directory of its own that are thrown away, and with no network but the private loopback. No real profile and no real worker is used. Before any use the assistant checks how each of the two is started, whose processes they are, their time limits, how they end and what is cleaned up. No signal goes to a process group whose leader has been reaped.
 - *The proofs of the tasks* run only the new tests that they name, anchored. They run where the assistant has cleared them, one at a time.
 
 **The order.** Task 1 goes all the way once, from the log through the reader of `factory view` to the page. Each later task adds rows to what is there. A row that a later task brings is absent until then, and is never shown empty.
 
 **Before the item is ready,** the assistant runs once, in the separate Linux place and never on the machine itself, `go test` on `./internal/board`, `./internal/herdr/...`, `./internal/round`, `./internal/status`, `./internal/web`, `./internal/view`, `./internal/serve`, `./internal/telemetry/...`, `./internal/cli` and `./internal/setup`, and `gofmt -l .`, `go vet ./...`, `tests/lint.sh`, `tests/lint.test.sh` and the guard of the clock marks, which is the third proof of task 7 of `event-log`. The approved tests that read the page of the command are in `core_status_test.go`, `status_test.go`, `health_test.go`, `observers_window_test.go` and `observers_privacy_test.go` of `internal/cli`. No existing test, assertion, expected result or proof command changes (`C4`). The end-to-end command is `go test -v -count=1 -run '^TestProgressWalk$' ./internal/cli`. The whole suite runs at integration and is the proof of no task here.
 
-**The layout (`R4.AC4`, `R4.AC5`, and the keyboard and the refresh of `R3.AC6`).** It is measured after task 6, and again on the integrated tree, in a real browser without a network, in the separate Linux place. Before the first run the assistant checks how the browser and the page are started, how they are ended, and how it is shown that nothing of them is left.
+**The layout (`R4.AC4`, `R4.AC5`, and the keyboard and the refresh of `R3.AC6`).** It is measured after task 6, and again on the integrated tree, in a real browser, in the isolated place that "Where things run" describes and after the check that it asks for.
 
 - The pages are those that the tests of `internal/web` write when `PROGRESS_PAGES` names an existing folder. Nothing is written without it.
 - At 1440 by 900, the scene with a current estimate and with one that is no longer valid: the lower edge of each fact that `R4.AC4` names, against 900. The fuller round: each fact is there, and none is covered or cut.
