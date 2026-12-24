@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -723,5 +724,244 @@ func TestProgressR1AC7(t *testing.T) {
 		if !strings.Contains(text, state) {
 			t.Errorf("the text does not name the state %q", state)
 		}
+	}
+}
+
+// taskPath is the task document of a feature in the worktree of an item.
+func (r *progressRound) taskPath(repo, id, feature string) string {
+	return r.at("wt", repo, id, ".walden", "specs", feature, "tasks.md")
+}
+
+// taskList is a task document with total tasks, the first done of them checked.
+func taskList(done, total int) string {
+	var b strings.Builder
+	b.WriteString("# Implementation Plan\n\n")
+	for n := 1; n <= total; n++ {
+		box := " "
+		if n <= done {
+			box = "x"
+		}
+		fmt.Fprintf(&b, "- [%s] %d. Task %d\n  - Requirements: `R1.AC1`\n", box, n, n)
+	}
+	return b.String()
+}
+
+func TestProgressR1AC5(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("IMP", "f")
+	r.add("REV", "f")
+	r.add("RDY", "f")
+	r.add("DSG", "f")
+	r.add("NOF", "")
+	r.add("TWO", "f", "app", "web")
+	r.assign("IMP", "wf-impl", "implementation")
+	r.step("REV", "implementation", 1)
+	r.assign("REV", "wf-rev", "review", "code")
+	r.request("RDY", "app")
+	r.assign("DSG", "wf-spec", "design")
+	r.assign("NOF", "wf-impl", "implementation")
+	r.assign("TWO", "wf-impl", "implementation")
+
+	// Nine tasks of which four are checked: subtasks count in place of their
+	// task, and a box in a fenced block, one in the text of a task and one
+	// without a number do not count.
+	doc := func(fifth string) string {
+		return "# Implementation Plan\n\n" +
+			"- [x] 1. One\n- [x] 2. Two\n" +
+			"- [ ] 3. Three, with subtasks\n  - [x] 3.1 First of three\n  - [x] 3.2 Second of three\n" +
+			"  - [ ] 3.3 Third of three\n" +
+			"- [" + fifth + "] 4. Four\n  - The text of a task with - [x] 9. a box in it\n  - [x] a box without a number\n" +
+			"    - [x] 8. a box too far in\n" +
+			"- [ ] 5. Five\n\n```text\n- [x] 6. A box in a fenced block\n```\n\n~~~~\n~~~\n- [x] 7. Still fenced\n~~~~\n" +
+			"- [ ] 6. Six\n- [ ] 7. Seven\n"
+	}
+	for _, id := range []string{"IMP", "REV", "RDY", "DSG"} {
+		r.write(r.taskPath("app", id, "f"), doc(" "))
+	}
+	r.write(r.taskPath("app", "NOF", "f"), doc(" "))
+	r.write(r.taskPath("app", "TWO", "f"), taskList(1, 2))
+	r.write(r.taskPath("web", "TWO", "f"), taskList(3, 3))
+
+	line := func(rows map[string]*itemRow, id string) []string {
+		var out []string
+		for _, l := range rows[id].more {
+			if strings.HasPrefix(l, "tasks in ") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	rows := itemRows(t, r.page())
+	nine := []string{"tasks in app: 4 of 9 checked off, not verified"}
+	for id, want := range map[string][]string{
+		"IMP": nine, "REV": nine, "RDY": nine, "DSG": nil, "NOF": nil,
+		"TWO": {"tasks in app: 1 of 2 checked off, not verified", "tasks in web: 3 of 3 checked off, not verified"},
+	} {
+		if got := line(rows, id); !slices.Equal(got, want) {
+			t.Errorf("tasks of %s: %q, want %q", id, got, want)
+		}
+	}
+
+	// One more is there at the next reading.
+	r.write(r.taskPath("app", "IMP", "f"), doc("x"))
+	if got := line(itemRows(t, r.page()), "IMP"); !slices.Equal(got, []string{"tasks in app: 5 of 9 checked off, not verified"}) {
+		t.Errorf("the next reading: %q", got)
+	}
+}
+
+var detailsElement = regexp.MustCompile(`(?s)<details.*?</details>`)
+
+func TestProgressR1AC6(t *testing.T) {
+	// A round with one item whose document is good, or made bad by spoil.
+	const good = "tasks in app: 4 of 9 checked off, not verified"
+	round := func(feature string) *progressRound {
+		r := newProgressRound(t)
+		r.add("A", feature)
+		r.add("B", "")
+		r.assign("A", "wf-impl", "implementation")
+		r.ask(1, "B", "operator", true, "Which one?")
+		r.write(r.taskPath("app", "A", feature), taskList(4, 9))
+		return r
+	}
+	whole := round("f")
+	// The panel without the folder, the details and the tasks line.
+	panel := func(r *progressRound, page string) string {
+		page = detailsElement.ReplaceAllString(strings.ReplaceAll(page, r.dir, "DIR"), "")
+		return strings.ReplaceAll(page, "tasks in app: unknown", good)
+	}
+	complete := panel(whole, whole.page())
+	if !strings.Contains(complete, good) {
+		t.Fatalf("the good document: %q", itemRows(t, whole.page())["A"].more)
+	}
+
+	unknown := func(name string, r *progressRound, page string) {
+		t.Helper()
+		var got []string
+		for _, l := range itemRows(t, page)["A"].more {
+			if strings.HasPrefix(l, "tasks in ") {
+				got = append(got, l)
+			}
+		}
+		if !slices.Equal(got, []string{"tasks in app: unknown"}) {
+			t.Errorf("%s: %q, want unknown", name, got)
+		}
+		if other := panel(r, page); other != complete {
+			t.Errorf("%s: the rest of the panel differs from that of a good document", name)
+		}
+	}
+
+	for _, c := range []struct {
+		name  string
+		spoil func(r *progressRound, path string)
+	}{
+		{"no worktree", func(r *progressRound, _ string) { os.RemoveAll(r.at("wt", "app", "A")) }},
+		{"no document", func(_ *progressRound, path string) { os.Remove(path) }},
+		{"no tasks", func(r *progressRound, path string) { r.write(path, "# Implementation Plan\n\nNothing yet.\n") }},
+		{"a folder in its place", func(_ *progressRound, path string) {
+			os.Remove(path)
+			os.Mkdir(path, 0o755)
+		}},
+		{"a link in its place", func(r *progressRound, path string) {
+			other := r.at("other.md")
+			r.write(other, taskList(4, 9))
+			os.Remove(path)
+			if err := os.Symlink(other, path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no read permission", func(_ *progressRound, path string) { os.Chmod(path, 0) }},
+		{"larger than 1 MiB", func(r *progressRound, path string) {
+			text := taskList(4, 9)
+			r.write(path, text+strings.Repeat("x", 1<<20-len(text)+1))
+		}},
+	} {
+		if c.name == "no read permission" && os.Geteuid() == 0 {
+			t.Log("not run as root: " + c.name)
+			continue
+		}
+		r := round("f")
+		c.spoil(r, r.taskPath("app", "A", "f"))
+		unknown(c.name, r, r.page())
+	}
+
+	// A feature that is not one plain folder name. The document that such a
+	// name would reach is there.
+	for _, feature := range []string{"g/f", ".."} {
+		r := round("f")
+		r.add("C", feature)
+		r.assign("C", "wf-impl", "implementation")
+		r.write(r.at("wt", "app", "C", ".walden", "specs", feature, "tasks.md"), taskList(4, 9))
+		if got := itemRows(t, r.page())["C"].more; !slices.Contains(got, "tasks in app: unknown") {
+			t.Errorf("feature %q: %q", feature, got)
+		}
+	}
+
+	// A link in place of the document, and of each folder above it, that leads
+	// out of the worktree is not followed.
+	const marker = "MARKER-OUTSIDE"
+	parts := []string{".walden", "specs", "f", "tasks.md"}
+	for i := range parts {
+		r := round("f")
+		outside := r.at("outside")
+		r.write(filepath.Join(append([]string{outside}, parts...)...), "- [x] 1. "+marker+"\n")
+		inside := r.at(append([]string{"wt", "app", "A"}, parts[:i+1]...)...)
+		if err := os.RemoveAll(inside); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(append([]string{outside}, parts[:i+1]...)...), inside); err != nil {
+			t.Fatal(err)
+		}
+		page := r.page()
+		if strings.Contains(page, marker) {
+			t.Errorf("a link in place of %s was followed", parts[i])
+		}
+		unknown("a link in place of "+parts[i], r, page)
+	}
+
+	// A pipe in place of the document, with a document in it, which the test
+	// holds open so that the reading would wait for more.
+	r := round("f")
+	path := r.taskPath("app", "A", "f")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	if _, err := pipe.WriteString(taskList(4, 9)); err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		data *status.Data
+		err  error
+	}
+	read := make(chan outcome, 1)
+	go func() {
+		data, err := r.read(true)
+		read <- outcome{data, err}
+	}()
+	var got outcome
+	select {
+	case got = <-read:
+	case <-time.After(10 * time.Second): // clock-bound
+		t.Error("the reading waits on a pipe")
+		pipe.Close()
+		got = <-read
+	}
+	pipe.Close()
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	page := renderPanel(0, Entry{Folder: r.dir, Data: got.data}, "")
+	if strings.Contains(page, "4 of 9") {
+		t.Error("the pipe was read")
+	}
+	if !strings.Contains(page, "tasks in app: unknown") {
+		t.Error("the pipe is not unknown")
 	}
 }

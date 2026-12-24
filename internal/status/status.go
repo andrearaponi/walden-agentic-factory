@@ -524,7 +524,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	// The part Progress of the page, from the same reading.
 	if opts.Progress {
 		var items []*ItemProgress
-		data.Progress, items = progressFacts(progressInput{snap: snap, now: now})
+		data.Progress, items = progressFacts(progressInput{snap: snap, files: readProgressFiles(f.Dir, snap), now: now})
 		for i, item := range items {
 			data.Items[i].Progress = item
 		}

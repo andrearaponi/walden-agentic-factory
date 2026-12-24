@@ -87,6 +87,9 @@ func renderItemMore(kind string, it status.Item) string {
 	if p.Review != nil {
 		lines = append(lines, reviewWords(*p.Review))
 	}
+	for _, t := range p.Tasks {
+		lines = append(lines, taskWords(t))
+	}
 	if p.LastResult != "" {
 		lines = append(lines, "last result: "+esc(p.LastResult))
 	}
@@ -98,6 +101,13 @@ func renderItemMore(kind string, it status.Item) string {
 		class += " over"
 	}
 	return `<tr class="` + class + `"><td colspan="5"><p>` + strings.Join(lines, `</p><p>`) + `</p></td></tr>`
+}
+
+func taskWords(t status.TaskCount) string {
+	if !t.Known {
+		return fmt.Sprintf("tasks in %s: unknown", esc(t.Repo))
+	}
+	return fmt.Sprintf("tasks in %s: %d of %d checked off, not verified", esc(t.Repo), t.Done, t.Total)
 }
 
 // reviewWords says what the last code review left. It has a mark when it left

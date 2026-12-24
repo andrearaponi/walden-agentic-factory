@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-24T15:09:50Z
-last_modified: 2026-12-24T15:20:40Z
+last_modified: 2026-12-24T15:22:03Z
 approved_fingerprint: sha256:98d7c0d80d384fc902fdb80d3e32c52a1a51ce33ea4de59a54bcb75043fc9e08
 source_design_approved_at: 2026-12-24T14:39:24Z
 source_design_fingerprint: sha256:2238a1af2d7e3a61783516af9b0d5905f5d6933bb464ce05639121a8f083bb14
@@ -78,7 +78,7 @@ The approved requirements hold the words and the numbers of every check, and the
       expect_output: "--- PASS: TestProgressView ("
       covers: ["R1.AC1", "R1.AC2", "R1.AC3", "R1.AC4", "R1.AC7", "NFR4"]
 
-- [ ] 2. Show the tasks that are checked off
+- [x] 2. Show the tasks that are checked off
   - Requirements: `R1.AC5`, `R1.AC6`, `NFR2`
   - Design: Task documents
   - Add `internal/status/progress_files.go` with the reading of the task documents, as point 5 has it, and the numbers in the second row of an item.

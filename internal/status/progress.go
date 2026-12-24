@@ -60,7 +60,23 @@ type ItemProgress struct {
 	Done  bool // delivered, integrated or reported
 
 	Review     *CodeReview // nil: no implementation and no code review yet
+	Tasks      []TaskCount // one for each repository whose task document is read
 	LastResult string      // when the next step is not given
+}
+
+// TaskCount is the tasks that are checked off in the task document of an item
+// in one repository. A checked box is not evidence that still holds.
+type TaskCount struct {
+	Repo        string
+	Known       bool // the document could be read as one
+	Done, Total int  // a task with subtasks counts by them
+	Tasks       []Task
+}
+
+// Task is one box of a task document.
+type Task struct {
+	Title   string // with its number
+	Checked bool
 }
 
 // CodeReview is what the last code review of an item left.
@@ -75,8 +91,9 @@ func (c CodeReview) Clean() bool { return c.Open.Blocker == 0 && c.Open.Major ==
 
 // progressInput is one reading of the round, as progressFacts needs it.
 type progressInput struct {
-	snap *round.Snapshot
-	now  time.Time
+	snap  *round.Snapshot
+	files progressFiles
+	now   time.Time
 }
 
 // progressFacts decides what Progress says: about the round, and about each
@@ -108,6 +125,9 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 		ip := &ItemProgress{State: itemState(it, requested[it.ID], asked[it.ID], in.now)}
 		ip.Done = ip.State == stateDelivered || ip.State == stateIntegrated || ip.State == stateReported
 		ip.Review = codeReview(it, history[it.ID])
+		for _, doc := range in.files.tasks[it.ID] {
+			ip.Tasks = append(ip.Tasks, taskCount(doc))
+		}
 		if ip.State == stateNextStep {
 			ip.LastResult = resultWords(it, in.now)
 		}
@@ -195,6 +215,32 @@ func codeReview(it *board.Item, history []round.Activity) *CodeReview {
 	for _, a := range history {
 		if a.Closed && !round.ReviewStep(a.Step) && a.End > verdict.Seq && !slices.Contains(out.Later, a.Step) {
 			out.Later = append(out.Later, a.Step)
+		}
+	}
+	return out
+}
+
+// taskCount counts the tasks of a document. A task that has subtasks counts by
+// them.
+func taskCount(doc taskDoc) TaskCount {
+	out := TaskCount{Repo: doc.repo, Known: doc.known}
+	if !doc.known {
+		return out
+	}
+	parents := map[string]bool{}
+	for _, t := range doc.tasks {
+		if parent, _, sub := strings.Cut(t.number, "."); sub {
+			parents[parent] = true
+		}
+	}
+	for _, t := range doc.tasks {
+		out.Tasks = append(out.Tasks, Task{Title: t.number + " " + t.title, Checked: t.checked})
+		if parents[t.number] {
+			continue
+		}
+		out.Total++
+		if t.checked {
+			out.Done++
 		}
 	}
 	return out
