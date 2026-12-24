@@ -39,6 +39,12 @@ func exportWarning(dir string, records round.Records, c round.Choice, refusal er
 		return warning + "The collector's address that this close was given cannot be read, " +
 			"so no Telemetry line and no line of factory.env can name it"
 	}
+	// Nor is one that does not fit in that line, as one with a blank does not:
+	// the parser of a yes has to read back the choice of this close.
+	if collector, capture, ok := round.ReadsAsYes(yesLine(c)); !ok || collector != c.Collector || capture != c.Capture {
+		return warning + "The collector's address that this close was given does not fit in a Telemetry line, " +
+			"so no yes can name it"
+	}
 
 	// 2. A yes or a line is missing or in conflict, and writing it is enough.
 	fixed, lines := records, maps.Clone(records.Recorded)
@@ -113,10 +119,15 @@ func typed(lookup func(string) (string, bool), setting string) string {
 	return "run " + strings.Join(append(words, exportCommand), " ")
 }
 
+// yesLine is the line of a plan that says yes to the choice.
+func yesLine(c round.Choice) string {
+	return round.TelemetryLabel + " on, " + c.Collector + ", " + c.Capture
+}
+
 // yesToWrite asks for the line with the yes to the choice. Two lines with the
 // label do not count, so another one has to go.
 func yesToWrite(dir string, c round.Choice) string {
-	line := "`" + round.TelemetryLabel + " on, " + c.Collector + ", " + c.Capture + "`"
+	line := "`" + yesLine(c) + "`"
 	plan, err := os.ReadFile(filepath.Join(dir, "PLAN.md"))
 	if err == nil {
 		for _, text := range strings.Split(string(plan), "\n") {

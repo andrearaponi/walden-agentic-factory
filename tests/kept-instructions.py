@@ -82,7 +82,10 @@ REQUIRED = {
 
 # A command for one Core, or the advice that this text replaces.
 ATTACH = re.compile(r"hc attach\s+(?:--observe\s+)?(?:<[^>`]*>|(?:[\w.-]+/)?t[0-9]+\b)")
-GONE = ["For `?`, check Core availability, not the worker."]
+GONE = [
+    "For `?`, check Core availability, not the worker.",
+    "The operator can dismiss the panel by attaching to the verified address.",
+]
 
 
 def main(root):
