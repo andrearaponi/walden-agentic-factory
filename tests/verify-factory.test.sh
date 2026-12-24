@@ -7,6 +7,19 @@ scratch
 HELPER="$SKILL/.agents/skills/verify-factory/scripts/verify-factory.sh"
 expect_exists "verify-factory.sh exists" "$HELPER"
 
+# The driver runs a command when it is read, so only its version reader is taken out of it.
+# version_of <version>: what the reader gives for a SKILL.md that declares it.
+version_of() {
+  mkdir -p "$SCRATCH/version"
+  printf 'metadata:\n  version: "%s"\n' "$1" > "$SCRATCH/version/SKILL.md"
+  (eval "$(sed -n '/^read_skill_version() {$/,/^}$/p' "$HELPER")"; read_skill_version "$SCRATCH/version")
+}
+expect_eq "the driver reads a stable version" "$(version_of 9.9.9)" "9.9.9"
+expect_eq "and a release candidate with its suffix" "$(version_of 9.9.9-rc.12)" "9.9.9-rc.12"
+for other in 9.9.9-beta 9.9.9-rc. 9.9.9-rc.1.2; do
+  expect_eq "$other is no version for the driver" "$(version_of "$other")" ""
+done
+
 # ---- Teardown of the services that checks 1.4 and 2.1 start ----
 # A detached service outlives this script. On every way out, the service of a
 # scratch round registered here is ended before its folder goes: only a process

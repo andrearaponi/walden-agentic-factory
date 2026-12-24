@@ -210,7 +210,7 @@ PY
 }
 
 read_skill_version() {
-	sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$1/SKILL.md" | head -n 1
+	sed -n 's/^  version: *"\([0-9][0-9.]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)" *$/\1/p' "$1/SKILL.md" | head -n 1
 }
 
 read_meta() {

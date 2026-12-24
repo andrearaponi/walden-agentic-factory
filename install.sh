@@ -216,7 +216,7 @@ if [ "$link" = new ] || [ "$link" = keep ]; then
   if [ ! -f "$LINK/SKILL.md" ]; then no_link "does not lead to it"; fi
 fi
 
-version=$(sed -n 's/^  version: *"\([0-9][0-9.]*\)" *$/\1/p' "$DEST/SKILL.md" | head -n 1)
+version=$(sed -n 's/^  version: *"\([0-9][0-9.]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)" *$/\1/p' "$DEST/SKILL.md" | head -n 1)
 commit=$(git -C "$ROOT" describe --tags --always 2> /dev/null || echo "an unknown commit")
 echo "installed: $NAME ${version:-without a version}, from $commit"
 echo "  for pi:          $DEST"

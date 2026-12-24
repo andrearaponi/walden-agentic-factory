@@ -76,6 +76,31 @@ if [ -f "$SKILL/CHANGELOG.md" ]; then
   copy
   grep -v '^  version: ' "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
   caught "a SKILL.md without a version is caught" "the version of SKILL.md"
+  # A release candidate is X.Y.Z-rc.N in both places. It is not the release of the same
+  # number, and no other suffix is a version.
+  # versioned <version of SKILL.md> <first numbered entry of CHANGELOG.md, above 9.9.9>
+  versioned() {
+    copy
+    sed "s/^  version: .*\$/  version: \"$1\"/" "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
+    awk -v entry="$2" '{ print } /^## \[Unreleased\]/ && !done {
+      print ""; print "## [" entry "] - 2026-12-07"; print ""; print "- The first."
+      print ""; print "## [9.9.9] - 2026-12-06"; done = 1 }' \
+      "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+  }
+  versioned 9.9.9-rc.1 9.9.9-rc.1
+  if lint; then pass "a release candidate in both places passes the lint"
+  else fail "a release candidate in both places passes the lint" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
+  expect_grep "the lint gives the version with its suffix" "give the same version, 9\.9\.9-rc\.1$" "$SCRATCH/lint.out"
+  versioned 9.9.9-rc.1 9.9.9-rc.2
+  caught "two numbers of a release candidate are caught" "the version of SKILL.md"
+  expect_grep "the lint gives the number of SKILL.md" "SKILL.md: 9\.9\.9-rc\.1$" "$SCRATCH/lint.out"
+  expect_grep "and the number of CHANGELOG.md" "CHANGELOG.md: 9\.9\.9-rc\.2$" "$SCRATCH/lint.out"
+  versioned 9.9.9 9.9.9-rc.1
+  caught "a stable SKILL.md under a release candidate is caught" "the version of SKILL.md"
+  versioned 9.9.9-rc.1 9.9.9
+  caught "a release candidate under a stable entry is caught" "the version of SKILL.md"
+  versioned 9.9.9-beta 9.9.9-beta
+  caught "another suffix is no version" "the version of SKILL.md"
 fi
 
 # The prompt that README.md gives for a reader's coding agent names sections of the page,

@@ -61,8 +61,30 @@ expect_eq "the installed scripts are executable" "$(find "$DEST/scripts" -type f
 expect_eq "nothing is left next to the folder of the skills" "$(entries "$ROOM/.agents")" "skills "
 expect_eq "nor inside it" "$(entries "$ROOM/.agents/skills")" "walden-agentic-factory "
 expect_gone "a home without .claude gets no link for Claude Code" "$ROOM/.claude"
-expect_grep "it says what it installed, with the version" '^installed: walden-agentic-factory [0-9]+\.[0-9]+\.[0-9]+, from ' "$SCRATCH/install.out"
+expect_grep "it says what it installed, with the version" '^installed: walden-agentic-factory [0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?, from ' "$SCRATCH/install.out"
+# What SKILL.md declares, read with no rule about its form.
+expect_eq "and the version is the declared one, suffix included" \
+  "$(sed -n 's/^installed: walden-agentic-factory \(.*\), from .*/\1/p' "$SCRATCH/install.out")" \
+  "$(sed -n 's/^  version: *"\([^"]*\)" *$/\1/p' "$REPO/SKILL.md" | head -n 1)"
 expect_grep "and that it installed nothing else" '^Nothing else was installed' "$SCRATCH/install.out"
+
+# --- A release candidate ------------------------------------------------------------------
+
+# A clone and a home of their own, so that the other cases see what they saw.
+RC="$SCRATCH/clone-rc"
+git clone -q "$REPO" "$RC"
+mkdir "$SCRATCH/home-rc"
+# install_version <version>: that version in SKILL.md, committed and installed.
+install_version() {
+  sed "s/^  version: .*\$/  version: \"$1\"/" "$REPO/SKILL.md" > "$RC/SKILL.md"
+  tgit -C "$RC" commit -q -a -m "version $1"
+  HOME="$SCRATCH/home-rc" "$RC/install.sh" > "$SCRATCH/rc.out" 2>&1
+}
+install_version 9.9.9-rc.1
+expect_eq "install.sh installs a release candidate" "$?" "0"
+expect_grep "and names it with its suffix" '^installed: walden-agentic-factory 9\.9\.9-rc\.1, from ' "$SCRATCH/rc.out"
+install_version 9.9.9-beta
+expect_grep "another suffix is no version, and is not cut off" '^installed: walden-agentic-factory without a version, from ' "$SCRATCH/rc.out"
 
 # --- What is installed is the commit ------------------------------------------------------
 
