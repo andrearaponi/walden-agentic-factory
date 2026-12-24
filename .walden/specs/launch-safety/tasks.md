@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-24T02:08:30Z
+last_modified: 2026-12-24T02:22:51Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -178,7 +178,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 35m
       covers: ["R4.AC3", "R4.AC8"]
 
-- [ ] 5. Start and add workers under the active choice
+- [x] 5. Start and add workers under the active choice
   - Requirements: `R1.AC3`, `R1.AC5`, `R4.AC1`, `R4.AC4`, `R4.AC5`, `NFR2`, `C2`, `C4`
   - Design: The start gate (check 4), The last step, Two starts at once, Failure Modes And Tradeoffs
   - `internal/agents` makes the last step on every path that launches a worker, lets go of the lock after its last launch, and records the success when the first worker is ready. Check 4 of the gate compares with the stored choice. An `up` or `add` that was overtaken finishes with exit 0 and its message, and an overtaken `up` starts no service. A start without a gate goes on as The last step says, so the approved proof of `factory-herdr-core#R6.AC5` stays as it is.
