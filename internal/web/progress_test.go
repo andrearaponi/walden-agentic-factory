@@ -562,10 +562,10 @@ func TestProgressR1AC2(t *testing.T) {
 	} {
 		wantState(t, rows, id, state)
 	}
-	wantMore(t, rows, "TSK", "last result: tasks approved 8 min ago")
-	wantMore(t, rows, "DSG", "last result: design closed 7 min ago")
-	wantMore(t, rows, "IMP", "code not reviewed", "last result: implementation closed 6 min ago")
-	wantMore(t, rows, "BACK", "last result: fixes closed 5 min ago")
+	wantMore(t, rows, "TSK", "last result: tasks approved 8 min ago", "can move it on: orchestrator")
+	wantMore(t, rows, "DSG", "last result: design closed 7 min ago", "can move it on: orchestrator")
+	wantMore(t, rows, "IMP", "code not reviewed", "last result: implementation closed 6 min ago", "can move it on: orchestrator")
+	wantMore(t, rows, "BACK", "last result: fixes closed 5 min ago", "can move it on: orchestrator")
 
 	// The present cells are those of the page without the feature, and a merge
 	// request is not called waiting.
@@ -594,7 +594,7 @@ func TestProgressR1AC3(t *testing.T) {
 	r.add("A", "")
 	r.add("Z", "")
 	r.step("A", "implementation", 1)
-	wantMore(t, itemRows(t, r.page()), "A", "code not reviewed", "last result: implementation closed 11 h 59 min ago")
+	wantMore(t, itemRows(t, r.page()), "A", "code not reviewed", "last result: implementation closed 11 h 59 min ago", "can move it on: orchestrator")
 
 	review := func() string {
 		t.Helper()
@@ -642,7 +642,7 @@ func TestProgressR1AC3(t *testing.T) {
 	}
 	r.step("Z", "implementation", 1)
 	r.now = r.clock.Add(5 * time.Minute) // clock-bound
-	wantMore(t, itemRows(t, r.page()), "Z", "code not reviewed", "last result: implementation closed 5 min ago")
+	wantMore(t, itemRows(t, r.page()), "Z", "code not reviewed", "last result: implementation closed 5 min ago", "can move it on: orchestrator")
 }
 
 func TestProgressR1AC4(t *testing.T) {
