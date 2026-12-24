@@ -394,6 +394,7 @@ func TestHooks_R9_AC1_CloseEmitsRoundClosedInProcess(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r9-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	callsFile := hf.installStandinTelemetry(t, "")
 	fixedNow := time.Date(2026, 12, 11, 15, 20, 30, 123456000, time.UTC)
@@ -442,6 +443,7 @@ func TestHooks_R9_AC2_CloseWorktreeCounts(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r9-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	hf.installStandinTelemetry(t, "")
 
 	_, checkout, wtNeed := hf.initRepoAndWorktree(t, "app", "a-need", "a-need")
@@ -478,6 +480,7 @@ func TestHooks_R9_AC3_CloseFailureNoRecord(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r9-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	hf.installStandinTelemetry(t, "")
 
 	// 1. Exit 2: unknown option --bogus
@@ -511,6 +514,7 @@ func TestHooks_R9_AC5_CloseExportsPendingAndRoundClosed(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r9-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// Compile ./cmd/factory into <scratch>/bin/factory; close invokes it directly for telemetry export --final.
 	binPath := filepath.Join(hf.dir, "bin", "factory")
@@ -558,6 +562,7 @@ func TestHooks_CommitsCLIWiring(t *testing.T) {
 	hf := newHooksFactory(t, "wf-commits-wire")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	hf.addItem(t, "B", "repo", "wt/repo/feat", "feat", "wf-impl")
@@ -780,6 +785,7 @@ func TestHooks_R1_AC2_NoEmitSubprocessDisabledOrEnabled(t *testing.T) {
 	sfOn := newSixRunFixture(t, "r1ac2-on")
 	callsOn := sfOn.hf.installStandinTelemetry(t, "")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sfOn.hf.dir, col.URL, "metadata")
 	for _, cmd := range []string{"lock", "preflight", "approve", "notify", "agents", "close"} {
 		sfOn.runOne(t, cmd, nil)
 	}
@@ -856,6 +862,7 @@ func TestHooks_R2_AC1_AllSixExportThroughTelemetryExport(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r2-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 	callsFile := sf.hf.installStandinTelemetry(t, "")
 
 	for _, cmd := range []string{"lock", "preflight", "approve", "notify", "agents", "close"} {
@@ -888,6 +895,7 @@ func TestHooks_R2_AC2_CreatesMissingStateTelemetry(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r2-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	stateDir := filepath.Join(hf.dir, "state", "telemetry")
 	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
@@ -910,6 +918,7 @@ func TestHooks_R2_AC3_ConcurrentAtomicSpoolAppends(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r2-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "full")
 	t.Setenv("FACTORY_OTEL_CAPTURE", "full")
 
 	arg := strings.Repeat("x", 3000)
@@ -962,6 +971,7 @@ func TestHooks_R2_AC4_FiveNonCloseCommandsMakeZeroHTTPRequests(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r2-ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	for _, cmd := range []string{"lock", "preflight", "approve", "notify", "agents"} {
 		out := sf.runOne(t, cmd, nil)
@@ -990,6 +1000,7 @@ func runFaultyStateComparison(t *testing.T) (disabled, enabled map[string]cmdOut
 		}
 		if enable {
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+			telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 		} else {
 			_ = os.Unsetenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 		}
@@ -1063,6 +1074,7 @@ func TestHooks_R2_AC8_FactoryEnvEndpointFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(hf.dir, "factory.env"), append(fEnv, []byte("OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL+"\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	if code, _, se := hf.run([]string{"lock", "res-env", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC}); code != 0 {
 		t.Fatalf("lock failed: %d %q", code, se)
@@ -1084,6 +1096,7 @@ func TestHooks_R2_AC9_WorktreeItemTracePlacement(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r2-ac9")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	chdirForTest(t, sf.wtDir)
 	for _, cmd := range []string{"lock", "preflight", "approve"} {
@@ -1107,6 +1120,7 @@ func TestHooks_R2_AC10_OutsideGitAndUnownedWorktreeRoundTrace(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r2-ac10")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// 1. Outside any git repository
 	outside := t.TempDir()
@@ -1139,6 +1153,7 @@ func TestHooks_R2_AC11_SpanTimestampBrackets(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r2-ac11")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	chdirForTest(t, sf.wtDir)
 	before := time.Now().Add(-10 * time.Millisecond).UnixNano()
@@ -1300,6 +1315,7 @@ func TestHooks_R3_AC1_LockEmitsLockRunSpan(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	code, _, se := hf.run([]string{"lock", "plain", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	if code != 0 {
@@ -1315,6 +1331,7 @@ func TestHooks_R3_AC2_LockResourceAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"lock", "plain", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	hf.export(t)
@@ -1328,6 +1345,7 @@ func TestHooks_R3_AC3_LockExitCodes(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"lock", "r-ok", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	hf.run([]string{"lock", "r-fail", "--factory", hf.dir, "--", "sh", "-c", "exit 7"}, hooksCLIOpts{Zone: time.UTC})
@@ -1354,6 +1372,7 @@ func TestHooks_R3_AC4_LockSpanStatusCodes(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"lock", "s-ok", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	hf.run([]string{"lock", "s-fail", "--factory", hf.dir, "--", "sh", "-c", "exit 7"}, hooksCLIOpts{Zone: time.UTC})
@@ -1374,6 +1393,7 @@ func TestHooks_R3_AC5_LockWaitMSInjectedClock(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// 1. Free lock -> wait_ms == 0
 	if rc := runTimedLockWithClock(t, hf, "w-free", 0, 0, nil); rc != 0 {
@@ -1427,6 +1447,7 @@ func TestHooks_R3_AC6_LockHoldMSInjectedClock(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac6")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	if rc := runTimedLockWithClock(t, hf, "h-exact", 0, 2345*time.Millisecond, nil); rc != 0 {
 		t.Fatalf("rc = %d", rc)
@@ -1442,6 +1463,7 @@ func TestHooks_R3_AC7_LockTimedOutAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac7")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"lock", "t-normal", "--factory", hf.dir, "--", "true"}, hooksCLIOpts{Zone: time.UTC})
 	runTimeoutLockWithClock(t, hf, "t-out", "", []string{"sleep", "60"})
@@ -1461,6 +1483,7 @@ func TestHooks_R3_AC8_LockDirtyAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac8")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	if err := os.WriteFile(filepath.Join(hf.dir, "hooks", "d-ok.post.sh"), []byte("return 0\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1486,6 +1509,7 @@ func TestHooks_R3_AC9_LockWorktreeAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac9")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	subDir := filepath.Join(wtDir, "sub")
@@ -1513,6 +1537,7 @@ func TestHooks_R3_AC10_LockCommitSHAAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac10")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	wantHead := runIsolatedGit(t, wtDir, "rev-parse", "HEAD")
@@ -1531,6 +1556,7 @@ func TestHooks_R3_AC11_LockCommandCaptureGating(t *testing.T) {
 		hf := newHooksFactory(t, "wf-r3-ac11-"+mode)
 		col := telemetrytest.NewCollector(t)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+		telemetrytest.Yes(t, hf.dir, col.URL, mode)
 		t.Setenv("FACTORY_OTEL_CAPTURE", mode)
 
 		hf.run([]string{"lock", "cmd-res", "--factory", hf.dir, "--", "sh", "-c", "echo " + marker}, hooksCLIOpts{Zone: time.UTC})
@@ -1560,6 +1586,7 @@ func TestHooks_R3_AC12_UnacquiredLockOmitsHoldMS(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac12")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	const fakePID = 999993
 	// 1. Wait timeout (75)
@@ -1628,6 +1655,7 @@ func TestHooks_R3_AC13_HolderSignalsRecordExitCode(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac13")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	for _, tc := range []struct {
 		res  string
@@ -1685,6 +1713,7 @@ func TestHooks_R3_AC14_NonRunLockModesEmitZeroLockRunSpans(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac14")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"lock", "res-a", "--recover", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC})
 	hf.run([]string{"lock", "res-a", "--clear", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC})
@@ -1700,6 +1729,7 @@ func TestHooks_R3_AC15_LockContendedAttr(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac15")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// 1. Waited -> true
 	runTimedLockWithClock(t, hf, "c-waited", 500*time.Millisecond, 0, nil)
@@ -1746,6 +1776,7 @@ func TestHooks_R3_AC16_LockOutcomeAllNineCases(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac16")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// 1. exit 0 -> completed
 	lock.Execute(lock.Options{Factory: hf.dir, Resource: "o-ok", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
@@ -1846,6 +1877,7 @@ func TestHooks_R3_AC17_LockAgentFromRegister(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac17")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t7"})
 	team.As(t, "wf-impl")
 
@@ -1875,6 +1907,7 @@ func TestHooks_R3_AC18_LockHolderAgentSameFactory(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac18")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1", "wf-rev": "t2"})
 	team.As(t, "wf-impl")
 
@@ -1904,6 +1937,7 @@ func TestHooks_R3_AC19_LockHolderItemSameFactory(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac19")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	hf.addItem(t, "B", "repo", "wt/repo/feat", "feat", "wf-impl")
 
@@ -1936,6 +1970,7 @@ func TestHooks_R3_AC20_LockHolderOtherFactory(t *testing.T) {
 	_ = os.MkdirAll(otherFactory, 0o755)
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1"})
 	team.As(t, "wf-impl")
 
@@ -1961,6 +1996,7 @@ func TestHooks_R3_AC21_WaitPlusHoldMatchesSpanDuration(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r3-ac21")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	runTimedLockWithClock(t, hf, "dur-free", 0, 1200*time.Millisecond, nil)
 	runTimedLockWithClock(t, hf, "dur-waited", 800*time.Millisecond, 1200*time.Millisecond, nil)
@@ -2006,6 +2042,7 @@ func TestHooks_R4_AC1_IncidentLogCountMatchesIncidentsLog(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r4-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	emitAllFiveIncidents(t, hf, "M1")
 	hf.export(t)
@@ -2025,6 +2062,7 @@ func TestHooks_R4_AC2_IncidentResourceAndKinds(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r4-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	emitAllFiveIncidents(t, hf, "M2")
 	hf.export(t)
@@ -2047,6 +2085,7 @@ func TestHooks_R4_AC3_IncidentSeverities(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r4-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	emitAllFiveIncidents(t, hf, "M3")
 	hf.export(t)
@@ -2076,6 +2115,7 @@ func TestHooks_R4_AC4_IncidentDetailCaptureGating(t *testing.T) {
 		hf := newHooksFactory(t, "wf-r4-ac4-"+mode)
 		col := telemetrytest.NewCollector(t)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+		telemetrytest.Yes(t, hf.dir, col.URL, mode)
 		t.Setenv("FACTORY_OTEL_CAPTURE", mode)
 
 		runTimeoutLockWithClock(t, hf, "inc-det", "", []string{"sh", "-c", "sleep 60 # " + marker})
@@ -2105,6 +2145,7 @@ func TestHooks_R4_AC5_RunModeIncidentSharesSpanAndTraceID(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r4-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	hf.addItem(t, "B", "repo", "wt/repo/feat", "feat", "wf-impl")
 
@@ -2122,6 +2163,7 @@ func TestHooks_R10_AC1_LockWaitDurationHistogram(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r10-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	runTimedLockWithClock(t, hf, "res-w", 500*time.Millisecond, 100*time.Millisecond, nil)
 	runTimedLockWithClock(t, hf, "res-w", 1000*time.Millisecond, 100*time.Millisecond, nil)
@@ -2140,6 +2182,7 @@ func TestHooks_R10_AC2_LockHeldDurationHistogram(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r10-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// 2 held locks (1.5s + 2.5s = 4.0s) + 1 wait-timeout (no hold_ms).
 	runTimedLockWithClock(t, hf, "res-h", 0, 1500*time.Millisecond, nil)
@@ -2173,6 +2216,7 @@ func TestHooks_R10_AC3_LockHistogramPointAttributes(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r10-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	_, _, wtDir := hf.initRepoAndWorktree(t, "repo", "feat", "feat")
 	hf.addItem(t, "B", "repo", "wt/repo/feat", "feat", "wf-impl")
 	team := herdrtest.RegisterTeam(t, hf.dir, map[string]string{"wf-impl": "t1"})
@@ -2214,6 +2258,7 @@ func TestHooks_R10_AC4_LockHistogramBoundsBucketsAndSeriesContinuity(t *testing.
 	hf := newHooksFactory(t, "wf-r10-ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// Cycle 1: wait_ms=1000 (exact boundary <=1 -> bucket 1) + wait_ms=2000 ((1,5] -> bucket 2),
 	//          hold_ms=5000 (exact boundary <=5 -> bucket 2).
@@ -2272,6 +2317,7 @@ func TestHooks_R10_AC5_LockHistogramMultiCycleAnd503Retry(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r10-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	// Cycle 1: 2 calls -> count 2
 	lock.Execute(lock.Options{Factory: hf.dir, Resource: "res-r", Command: []string{"true"}, Stdout: io.Discard, Stderr: io.Discard, Notify: func(string, string) {}})
@@ -2304,6 +2350,7 @@ func TestHooks_R10_AC6_NonLockSpansEmitNoLockHistograms(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r10-ac6")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	if out := sf.runOne(t, "approve", nil); out.code != 0 {
 		t.Fatalf("approve failed: %d %q", out.code, out.stderr)
@@ -2354,6 +2401,7 @@ func TestHooks_R5_AC1_ApproveEmitsThreeSpans(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	c1, c2, c3 := runThreeApproveOutcomes(t, sf)
 	if c1 != 0 || c2 != 1 || c3 != 2 {
@@ -2369,6 +2417,7 @@ func TestHooks_R5_AC2_ApproveFeatureAndPhaseAttrs(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	sf.hf.run([]string{"approve", "B", "design", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
@@ -2386,6 +2435,7 @@ func TestHooks_R5_AC3_ApproveExitCodesAndStatus(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	runThreeApproveOutcomes(t, sf)
 	sf.hf.export(t)
@@ -2407,6 +2457,7 @@ func TestHooks_R5_AC4_ApproveOutcomes(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	runThreeApproveOutcomes(t, sf)
 	sf.hf.export(t)
@@ -2424,6 +2475,7 @@ func TestHooks_R5_AC5_ApproveRefusalReason(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	code, _, stderr := sf.hf.run([]string{"approve", "B", "design", "--factory", sf.hf.dir}, hooksCLIOpts{
 		Zone:   time.UTC,
@@ -2445,6 +2497,7 @@ func TestHooks_R5_AC6_ApproveWorktreeAndCommitSHA(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac6")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 	wantHead := runIsolatedGit(t, sf.wtDir, "rev-parse", "HEAD")
 
 	if out := sf.runOne(t, "approve", nil); out.code != 0 {
@@ -2461,6 +2514,7 @@ func TestHooks_R5_AC7_ApproveBadArgsEmitZeroSpans(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r5-ac7")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	sf.hf.run([]string{"approve", "--factory", sf.hf.dir}, hooksCLIOpts{Zone: time.UTC})
 	sf.hf.run([]string{"approve", "B", "bogusphase", "--factory", sf.hf.dir}, hooksCLIOpts{Zone: time.UTC})
@@ -2474,6 +2528,7 @@ func TestHooks_R6_AC1_PreflightCleanAndRefusedSpans(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	// 1. Clean
 	if out := sf.runOne(t, "preflight", nil); out.code != 0 {
@@ -2494,6 +2549,7 @@ func TestHooks_R6_AC2_PreflightExitCodesAndStatus(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	sf.runOne(t, "preflight", nil)
 	_ = os.WriteFile(filepath.Join(sf.wtDir, "dirty.txt"), []byte("x\n"), 0o644)
@@ -2515,6 +2571,7 @@ func TestHooks_R6_AC3_PreflightOutcomes(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	// 1. passed
 	sf.runOne(t, "preflight", nil)
@@ -2544,6 +2601,7 @@ func TestHooks_R6_AC4_PreflightFindingsCount(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	sf.runOne(t, "preflight", nil)
 	_ = os.WriteFile(filepath.Join(sf.hf.dir, "checks", "c1.delivery.sh"), []byte("#!/bin/sh\necho 'REFUSED: finding one'\nexit 1\n"), 0o755)
@@ -2563,6 +2621,7 @@ func TestHooks_R6_AC5_PreflightFeaturesAttr(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 	wf := &waldentest.Fake{
 		ReleaseChecks: map[string]waldentest.Result{
 			"feat-a": {OK: true, Out: "RELEASABLE"},
@@ -2595,6 +2654,7 @@ func TestHooks_R6_AC6_PreflightWorktreeAndCommitSHA(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac6")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 	wantHead := runIsolatedGit(t, sf.wtDir, "rev-parse", "HEAD")
 
 	if out := sf.runOne(t, "preflight", nil); out.code != 0 {
@@ -2611,6 +2671,7 @@ func TestHooks_R6_AC7_PreflightBadArgsEmitZeroSpans(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r6-ac7")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	sf.hf.run([]string{"preflight", "--factory", sf.hf.dir}, hooksCLIOpts{Zone: time.UTC})
 	sf.hf.run([]string{"preflight", sf.wtDir, "--all", "feat-a", "--factory", sf.hf.dir}, hooksCLIOpts{Zone: time.UTC})
@@ -2635,6 +2696,7 @@ func TestHooks_R7_AC1_NotifyEmitsOperatorNotifyLog(t *testing.T) {
 	hf := newHooksFactory(t, "r1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	if code, _, se := hf.run([]string{"notify", "Need OK", "please check", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Desktop: failingDesktopNotifier{}}); code != 0 {
 		t.Fatalf("notify failed: %d %q", code, se)
@@ -2649,6 +2711,7 @@ func TestHooks_R7_AC2_NotifyBodyIncludesRoundAndTitle(t *testing.T) {
 	hf := newHooksFactory(t, "r1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"notify", "title", "body", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Desktop: failingDesktopNotifier{}})
 	hf.export(t)
@@ -2664,6 +2727,7 @@ func TestHooks_R7_AC3_NotifyBodyCaptureGating(t *testing.T) {
 		hf := newHooksFactory(t, "r7ac3-"+mode)
 		col := telemetrytest.NewCollector(t)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+		telemetrytest.Yes(t, hf.dir, col.URL, mode)
 		t.Setenv("FACTORY_OTEL_CAPTURE", mode)
 
 		hf.run([]string{"notify", "t", marker, "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC, Desktop: failingDesktopNotifier{}})
@@ -2695,6 +2759,7 @@ func TestHooks_R7_AC4_NotifyChannelDesktopVsBell(t *testing.T) {
 	hf := newHooksFactory(t, "r7ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("FACTORY_NOTIFY_SILENT", "")
 	t.Setenv("HERDR_ENV", "1")
 	legacy := herdrtest.NewCore("one")
@@ -2722,6 +2787,7 @@ func TestHooks_R7_AC5_NotifyBadArgsAndHelpEmitZeroLogs(t *testing.T) {
 	hf := newHooksFactory(t, "r7ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 
 	hf.run([]string{"notify", "--factory", hf.dir}, hooksCLIOpts{Zone: time.UTC})
 	hf.run([]string{"notify", "--help"}, hooksCLIOpts{Zone: time.UTC})
@@ -2735,6 +2801,7 @@ func TestHooks_R8_AC1_AgentsUpAndAddEmitStartLogs(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 	team := "# name\trole\tkind\targs\n" +
 		"wf-orch\torchestrator\tpi\t--model test\n" +
@@ -2766,6 +2833,7 @@ func TestHooks_R8_AC2_AgentsStartAttrsMatchTeamAndTerminals(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac2")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 
 	fake := herdrtest.NewCore("one")
@@ -2798,6 +2866,7 @@ func TestHooks_R8_AC3_AgentsRemoveEmitsRemoveLog(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 
 	fake := herdrtest.NewCore("one")
@@ -2821,6 +2890,7 @@ func TestHooks_R8_AC4_AgentsStartFailedErrorSeverity(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac4")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 
 	fake := herdrtest.NewCore("one")
@@ -2852,6 +2922,7 @@ func TestHooks_R8_AC5_AgentsReadOnlyAndDryRunEmitZeroLogs(t *testing.T) {
 	hf := newHooksFactory(t, "r8ac5")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 
 	fake := herdrtest.NewCore("one")
@@ -2870,6 +2941,7 @@ func TestHooks_R14_AC1_ItemIDOnFourWorktreeRecords(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-r14-ac1")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "metadata")
 
 	// 1. delivery.preflight (before approve dirties wt)
 	if out := sf.runOne(t, "preflight", nil); out.code != 0 {
@@ -2908,6 +2980,7 @@ func TestHooks_R14_AC3_RoundRecordsOmitItemID(t *testing.T) {
 	hf := newHooksFactory(t, "wf-r14-ac3")
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, hf.dir, col.URL, "metadata")
 	t.Setenv("HERDR_ENV", "1")
 	hf.installStandinTelemetry(t, "")
 
@@ -2954,6 +3027,7 @@ func TestHooks_R14_AC3_RoundRecordsOmitItemID(t *testing.T) {
 func TestHooks_EndToEnd_Binary(t *testing.T) {
 	sf := newSixRunFixture(t, "wf-hooks-e2e")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, sf.hf.dir, col.URL, "full")
 
 	binPath := filepath.Join(t.TempDir(), "factory")
 	build := exec.Command("go", "build", "-o", binPath, "../../cmd/factory")

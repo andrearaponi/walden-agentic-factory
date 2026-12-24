@@ -73,6 +73,9 @@ printf '%s\n' "${HC_TERMINAL_ID+set}|${HC_TERMINAL_SOCKET+set}|${FACTORY_LAUNCH_
 exec "$TEST_WAF_HELPER_BIN" -test.run='^TestCoreUpServeHandoff$'
 `
 			f, core := handoffRound(t, child, endpoint)
+			if mode == "enabled" {
+				telemetrytest.Yes(t, f.Dir, endpoint, "metadata")
+			}
 			t.Setenv("TEST_WAF_HELPER_BIN", os.Args[0])
 			t.Setenv("TEST_WAF_SERVE_CHILD_DIR", f.Dir)
 			state := filepath.Join(f.Dir, "state")

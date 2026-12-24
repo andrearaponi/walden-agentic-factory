@@ -50,6 +50,7 @@ func TestCoreLifecycleSpoolAndDisabledRound(t *testing.T) {
 			col := telemetrytest.NewCollector(t)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 			t.Setenv("OTEL_SDK_DISABLED", fmt.Sprint(!enabled))
+			telemetrytest.Yes(t, dir, col.URL, "metadata")
 			run := func(code int, args ...string) { t.Helper(); coreAction(t, dir, c, code, args...) }
 			run(0, "agents", "add", "wf-spec")
 			run(0, "agents", "remove", "wf-spec")
@@ -116,6 +117,7 @@ func TestCoreDiagnosticPrivacy(t *testing.T) {
 			col := telemetrytest.NewCollector(t)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 			t.Setenv("FACTORY_OTEL_CAPTURE", capture)
+			telemetrytest.Yes(t, dir, col.URL, capture)
 			t.Setenv("HC_SESSION", "private-session")
 			team := herdrtest.RegisterTeam(t, dir, nil)
 			worker := team.Records["wf-spec"]

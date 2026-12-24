@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
@@ -180,7 +182,7 @@ type logRecord struct {
 // <factoryDir>/state/telemetry/events.jsonl when telemetry is enabled.
 // It is a complete no-op when disabled and never fails the caller on I/O errors.
 func EmitSpan(factoryDir string, span Span, stderr io.Writer) {
-	if !TelemetryEnabled(factoryDir) {
+	if !recording(factoryDir, stderr) {
 		return
 	}
 
@@ -229,7 +231,7 @@ func EmitSpan(factoryDir string, span Span, stderr io.Writer) {
 // <factoryDir>/state/telemetry/events.jsonl when telemetry is enabled.
 // It is a complete no-op when disabled and never fails the caller on I/O errors.
 func EmitLog(factoryDir string, log Log, stderr io.Writer) {
-	if !TelemetryEnabled(factoryDir) {
+	if !recording(factoryDir, stderr) {
 		return
 	}
 
@@ -259,6 +261,36 @@ func EmitLog(factoryDir string, log Log, stderr io.Writer) {
 		return
 	}
 	appendLine(factoryDir, append(line, '\n'), stderr)
+}
+
+// recording reports whether a line is to be written for factoryDir.
+//
+// A factory path that names a file, or lies below one, is no round: it has no
+// record that could hold this command back, and no line can be written under
+// it. The caller is told so when its own environment has telemetry on, with or
+// without a launch ID. That permits nothing: no line is written and nothing is
+// sent. A folder is judged by its records as they are, damaged ones included.
+func recording(factoryDir string, stderr io.Writer) bool {
+	absFactory, realFactory := resolveFactory(factoryDir)
+	folder := &round.Folder{Dir: absFactory, RealDir: realFactory}
+	// Only the path of the factory itself counts here, not one under it.
+	info, err := os.Stat(absFactory)
+	below := errors.Is(err, syscall.ENOTDIR)
+	if !below && (err != nil || info.IsDir()) {
+		return folder.TelemetryEnabled()
+	}
+	if folder.TelemetrySettings(withoutLaunchID, false).Enabled() {
+		warnTelemetry(stderr, fmt.Sprintf("%s is not a directory", absFactory))
+	}
+	return false
+}
+
+// withoutLaunchID is the environment of this process without its launch ID.
+func withoutLaunchID(name string) (string, bool) {
+	if name == round.LaunchEnv {
+		return "", false
+	}
+	return os.LookupEnv(name)
 }
 
 func appendLine(factoryDir string, line []byte, stderr io.Writer) {

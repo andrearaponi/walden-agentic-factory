@@ -179,7 +179,7 @@ func privacy(t *testing.T, capture string) {
 	}
 	orch, impl := actor("wf-orch"), actor("wf-impl")
 	settings := "ROUND=\"wf-test\"\nOTEL_EXPORTER_OTLP_ENDPOINT=" + collector.URL + "\nOTEL_EXPORTER_OTLP_COMPRESSION=none\nFACTORY_OTEL_CAPTURE=" + capture + "\n"
-	plan := "# Plan\n\n- **Telemetry:** the collector " + collector.URL + " and FACTORY_OTEL_CAPTURE " + capture + ", that the operator chose. They are written in factory.env.\n"
+	plan := "# Plan\n\n## Goal\n\n- **Telemetry:** on, " + collector.URL + ", " + capture + "\n"
 	for path, content := range map[string]string{"factory.env": settings, "PLAN.md": plan} {
 		if err := os.WriteFile(filepath.Join(p.dir, path), []byte(content), 0600); err != nil {
 			t.Fatal(err)

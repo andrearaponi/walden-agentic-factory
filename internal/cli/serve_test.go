@@ -173,6 +173,7 @@ func TestServeCLI_R1_AC1_StartLockPIDAndTelemetryStatus(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	cmd := exec.Command(bin, "serve", "--factory", dir)
 	cmd.Env = serveChildEnv("OTEL_EXPORTER_OTLP_ENDPOINT=" + col.URL)
@@ -242,6 +243,7 @@ func TestServeCLI_R1_AC2_SecondServeRefused(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Start first factory serve with telemetry enabled (holds both serve.lock and daemon.lock).
 	first := exec.Command(bin, "serve", "--factory", dir)
@@ -322,6 +324,7 @@ func TestServeCLI_R2_AC2_StandaloneDaemonRefused(t *testing.T) {
 	bin := buildServeBinary(t)
 	dir := newServeCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Start a standalone telemetry daemon holding state/telemetry/daemon.lock.
 	daemon := exec.Command(bin, "telemetry", "daemon", "--foreground", "--factory", dir)
@@ -454,6 +457,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 
 			col := telemetrytest.NewCollector(t)
+			telemetrytest.Yes(t, dir, col.URL, "metadata")
 			logStarted := make(chan struct{}, 1)
 			release := make(chan struct{})
 			var releaseOnce sync.Once
@@ -610,6 +614,7 @@ func TestServeCLI_R1_AC4_RealProcessShutdown(t *testing.T) {
 			rt := herdrtest.Install(t)
 			rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 			col := telemetrytest.NewCollector(t)
+			telemetrytest.Yes(t, dir, col.URL, "metadata")
 			pidFile := filepath.Join(rt.State, "watch.pid")
 
 			cmd := exec.Command(bin, "serve", "--factory", dir)
@@ -847,6 +852,7 @@ func TestServeCLI_R1_AC7_InvalidFlagsFloatClampAndWiring(t *testing.T) {
 		serveScrubEnv(t)
 		dir := newServeCLIFactory(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, dir, col.URL, "metadata")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 
 		t0 := time.Date(2026, 12, 11, 19, 41, 0, 0, time.UTC)
@@ -1208,6 +1214,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		stateDir := filepath.Join(dir, "state")
 		fakeBin := herdrtest.Install(t).Bin
 		env := isolatedServeChildEnv(t, fakeBin)
+		telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)
 
 		runCmd := func(args ...string) (string, string, error) {
 			cmd := exec.Command(bin, args...)
@@ -1224,9 +1231,6 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 			t.Fatalf("serve --detach failed: %v (stdout=%q stderr=%q)", err, stdout, stderr)
 		}
 		pid1 := parseServeLinePID(t, stdout, "serve: started (pid ")
-		t.Cleanup(func() {
-			_ = syscall.Kill(pid1, syscall.SIGKILL)
-		})
 
 		pgid, gerr := syscall.Getpgid(pid1)
 		if gerr != nil || pgid != pid1 {
@@ -1271,9 +1275,6 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 			t.Fatalf("second serve --detach failed: %v (stdout=%q stderr=%q)", err, stdout2, stderr2)
 		}
 		pid2 := parseServeLinePID(t, stdout2, "serve: started (pid ")
-		t.Cleanup(func() {
-			_ = syscall.Kill(pid2, syscall.SIGKILL)
-		})
 		if pid2 == pid1 {
 			t.Fatalf("expected new pid on restart, got same pid %d", pid2)
 		}
@@ -1307,7 +1308,10 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		rt := herdrtest.Install(t)
 		rt.SeedTeam(t, herdrtest.RegisterTeam(t, dir, map[string]string{"wf-spec": "t1"}), "working")
 
+		telemetrytest.NewChildren(bin, dir, filepath.Join(rt.Bin, "hc")).Register(t)
+
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, dir, col.URL, "metadata")
 		logStarted := make(chan struct{}, 1)
 		release := make(chan struct{})
 		var releaseOnce sync.Once
@@ -1339,10 +1343,6 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		pid := parseServeLinePID(t, startOut.String(), "serve: started (pid ")
 		t.Cleanup(func() {
 			unblock()
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-			if p := readPIDFile(waitPIDFile); p > 0 {
-				_ = syscall.Kill(p, syscall.SIGKILL)
-			}
 		})
 
 		if !serve.ProbeServe(stateDir) || serve.ReadServePID(stateDir) != pid {
@@ -1425,6 +1425,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		fakeBin := rt.Bin
 		rt.Seed(t, herdr.Terminal{Address: "t9", Name: "shell", CWD: dir, State: "live", Program: "/bin/sh", CreatedMS: 1, PID: 44})
 		env := isolatedServeChildEnv(t, fakeBin, "HC_TERMINAL_ID=t9", "HC_TERMINAL_SOCKET="+os.Getenv("HC_SOCKET"))
+		telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)
 
 		cmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
 		cmd.Env = env
@@ -1434,10 +1435,7 @@ func TestServeCLI_R1_AC8_DetachAndStopRealProcess(t *testing.T) {
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("serve --detach from assistant pane failed: %v (stdout=%q stderr=%q)", err, out.String(), errOut.String())
 		}
-		pid := parseServeLinePID(t, out.String(), "serve: started (pid ")
-		t.Cleanup(func() {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		})
+		parseServeLinePID(t, out.String(), "serve: started (pid ")
 
 		calls := rt.Calls(t)
 		if len(calls) != 2 || calls[0].Method != "hello" || calls[1].Method != "terminal.get" || calls[1].Address != "t9" {
@@ -1459,6 +1457,7 @@ func TestServeCLI_R1_AC9_DetachIdempotent(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin)
+	telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)
 
 	runCmd := func(args ...string) (string, string, error) {
 		cmd := exec.Command(bin, args...)
@@ -1475,9 +1474,6 @@ func TestServeCLI_R1_AC9_DetachIdempotent(t *testing.T) {
 		t.Fatalf("first serve --detach failed: %v (stdout=%q stderr=%q)", err, out1, err1)
 	}
 	pid := parseServeLinePID(t, out1, "serve: started (pid ")
-	t.Cleanup(func() {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	})
 
 	out2, err2, err := runCmd("serve", "--detach", "--factory", dir)
 	if err != nil {
@@ -1521,8 +1517,10 @@ func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	telDir := filepath.Join(stateDir, "telemetry")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin, "OTEL_EXPORTER_OTLP_ENDPOINT="+col.URL)
+	telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)
 
 	runCmd := func(args ...string) (string, string, error) {
 		cmd := exec.Command(bin, args...)
@@ -1544,7 +1542,6 @@ func TestServeCLI_R1_AC10_DetachDaemonConflict(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_, _, _ = runCmd("telemetry", "stop", "--factory", dir)
-		_ = syscall.Kill(daemonPID, syscall.SIGKILL)
 	})
 
 	sOut, sErr, err := runCmd("serve", "--detach", "--factory", dir)

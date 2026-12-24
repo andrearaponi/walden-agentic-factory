@@ -47,6 +47,15 @@ type LoopOptions struct {
 	TelemetryOpts  telemetry.Options
 	SampleOpts     LiveSampleOptions
 	OnTick         func() // optional hook invoked at the end of each loop iteration
+	// Settings, when set, is asked before each export. On a refusal, or with
+	// telemetry off, the loop does not export and logs the cause once.
+	Settings func() (telemetry.Settings, error)
+	// Pause, when set, gets the line of each pause and resume in place of the
+	// log of the daemon. The service writes them into its own log.
+	Pause func(line string)
+	// BeforeExport, when set, is called once, before the first export pass. The
+	// loop ends without a pass when it returns false.
+	BeforeExport func(ctx context.Context) bool
 }
 
 // StartOptions configures StartDaemon.
@@ -227,11 +236,43 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 			return err
 		}
 	}
+	// passOpts carries the settings that the rule allowed for this pass.
+	passOpts := telOpts
 	exportFn := opts.Export
 	if exportFn == nil {
 		exportFn = func(ectx context.Context) error {
-			return telemetry.ExportPass(ectx, cfg.Factory, false, telOpts)
+			return telemetry.ExportPass(ectx, cfg.Factory, false, passOpts)
 		}
+	}
+
+	pauseLine := logLine
+	if opts.Pause != nil {
+		pauseLine = func(msg string) { opts.Pause(cfg.Cleaner.Basic(msg)) }
+	}
+	paused := ""
+	// mayExport asks Settings and logs when the export pauses or resumes.
+	mayExport := func() bool {
+		if opts.Settings == nil {
+			return true
+		}
+		allowed, refusal := opts.Settings()
+		cause := telemetry.DisabledReason(allowed)
+		if refusal != nil {
+			cause = refusal.Error()
+		}
+		if cause != "" {
+			if cause != paused {
+				pauseLine("export paused: " + cause)
+				paused = cause
+			}
+			return false
+		}
+		if paused != "" {
+			pauseLine("export resumed")
+			paused = ""
+		}
+		passOpts.Resolved = &allowed
+		return true
 	}
 
 	shutdownGrace := time.Duration(cfg.TimeoutMS)*time.Millisecond + 2*time.Second
@@ -287,16 +328,25 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 			nextSample = began.Add(sampleInterval)
 		}
 
-		err := runExport()
-		ok := err == nil
-		if lastExportOK == nil || *lastExportOK != ok {
-			if ok {
-				logLine("export ok")
-			} else {
-				logLine("export failed: " + err.Error())
+		if before := opts.BeforeExport; before != nil {
+			opts.BeforeExport = nil
+			if !before(ctx) {
+				return nil
 			}
-			v := ok
-			lastExportOK = &v
+		}
+
+		if mayExport() {
+			err := runExport()
+			ok := err == nil
+			if lastExportOK == nil || *lastExportOK != ok {
+				if ok {
+					logLine("export ok")
+				} else {
+					logLine("export failed: " + err.Error())
+				}
+				v := ok
+				lastExportOK = &v
+			}
 		}
 
 		if opts.OnTick != nil {

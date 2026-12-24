@@ -263,7 +263,12 @@ func ExportRoots(ctx context.Context, cfg *Config, cursors *Cursors, stateDir st
 // any registered Sources, and (when final) trace root spans. When telemetry is
 // disabled it returns nil immediately without touching state/telemetry/.
 func ExportPass(ctx context.Context, factoryDir string, final bool, opts Options) error {
-	settings := ReadSettings(factoryDir, opts)
+	var settings Settings
+	if opts.Resolved != nil {
+		settings = *opts.Resolved
+	} else {
+		settings = ReadSettings(factoryDir, opts)
+	}
 	if DisabledReason(settings) != "" {
 		return nil
 	}

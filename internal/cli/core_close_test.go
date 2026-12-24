@@ -73,6 +73,13 @@ func TestCoreCloseOnlyStopsWatcher(t *testing.T) {
 			fixture("launch", "--worktree", repo, "--prefix", "vf15")
 			defer fixture("cleanup")
 			fixture("doctor")
+			// The team starts before the collector of the test exists: the yes
+			// names a loopback collector of the set-up.
+			var consented string
+			if mode == "enabled" {
+				consented = telemetrytest.NewCollector(t).URL
+				telemetrytest.Yes(t, dir, consented, "metadata")
+			}
 			client := closeFixtureCore(t, root)
 			run := func(args ...string) string {
 				t.Helper()
@@ -102,6 +109,7 @@ func TestCoreCloseOnlyStopsWatcher(t *testing.T) {
 				col := telemetrytest.NewCollector(t)
 				env := filepath.Join(dir, "factory.env")
 				write(t, env, readFile(t, env)+"\nOTEL_EXPORTER_OTLP_ENDPOINT="+col.URL+"\nOTEL_EXPORTER_OTLP_COMPRESSION=none\n")
+				write(t, env, readFile(t, env)+"OTEL_EXPORTER_OTLP_ENDPOINT="+consented+"\n")
 			}
 			before := snapshot(t, filepath.Join(dir, "board"))
 			register := readFile(t, filepath.Join(state, "terminals.json"))

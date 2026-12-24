@@ -8,11 +8,15 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/agents"
+	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 func init() {
@@ -90,7 +94,10 @@ func parseServeConfig(c *Context) (serve.Config, error) {
 }
 
 func runServe(c *Context) error {
+	// Before any file is opened: the child of serve --detach has the folder of
+	// its parent as descriptor 3.
 	stop := flagBoolVal(c.Flags, "stop")
+	child := !stop && serve.AdoptParent(c.Factory)
 	detach := flagBoolVal(c.Flags, "detach")
 	if stop {
 		if detach {
@@ -130,6 +137,38 @@ func runServe(c *Context) error {
 		return nil
 	}
 
+	// A round without state/ is refused first, by the name of what is missing,
+	// and nothing is written.
+	if info, err := os.Stat(filepath.Join(c.Factory, "state")); err != nil || !info.IsDir() {
+		return Refuse("factory serve: %s has no folder state/", c.Factory)
+	}
+
+	gate := newStartGate(c)
+	if err := gate.Open(); err != nil {
+		return Refuse("factory serve: %v", err)
+	}
+	if err := gate.supported(); err != nil {
+		return Refuse("factory serve: %v", err)
+	}
+	folder, err := roundpkg.Open(c.Factory)
+	if err != nil {
+		return Refuse("factory serve: %v", err)
+	}
+	lastStep := func() *roundpkg.LastStep {
+		return &roundpkg.LastStep{
+			Folder: folder, Service: true, Choice: gate.Choice(),
+			Now: c.Env.Now, After: c.Env.After, Hook: c.Env.StartHook,
+			Live: func(ctx context.Context) ([]string, error) { return agents.Present(ctx, agentsOptions(c)) },
+		}
+	}
+	// The child is the service of a start that its parent has admitted.
+	if !child {
+		if err := lastStep().Look(context.Background()); err != nil {
+			return Refuse("factory serve: %v", err)
+		}
+	}
+	warn := func(line string) { fmt.Fprintf(c.Env.Stderr, "factory serve: warning: %s\n", line) }
+
 	if detach {
 		exe := ""
 		if c.Env.Exe != "" {
@@ -142,6 +181,8 @@ func runServe(c *Context) error {
 			Now:        c.Env.Now,
 			After:      c.Env.After,
 			Executable: exe,
+			Start:      lastStep(),
+			Warn:       warn,
 		})
 		if err != nil {
 			var daemon *serve.DaemonRunningError
@@ -164,7 +205,8 @@ func runServe(c *Context) error {
 		signals = own
 	}
 
-	err := serve.Run(context.Background(), cfg, serve.Deps{
+	telOpts := telemetry.Options{Now: c.Env.Now}
+	err = serve.Run(context.Background(), cfg, serve.Deps{
 		Now:   c.Env.Now,
 		After: c.Env.After,
 		Zone:  c.zone(),
@@ -175,6 +217,14 @@ func runServe(c *Context) error {
 		Stdout:  c.Env.Stdout,
 		Stderr:  c.Env.Stderr,
 		Signals: signals,
+
+		Start:  lastStep(),
+		Child:  child,
+		Parent: os.Getppid(),
+		Settings: func() (telemetry.Settings, error) {
+			return telemetry.SendSettings(c.Factory, telOpts, telemetry.SendServicePass)
+		},
+		Pause: func(line string) { fmt.Fprintf(c.Env.Stderr, "factory serve: %s\n", line) },
 	})
 	if err != nil {
 		var (

@@ -111,6 +111,7 @@ func TestCoreCompiledTeamLifecycle(t *testing.T) {
 			if enabled {
 				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 				t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+				telemetrytest.Yes(t, c.dir, col.URL, "metadata")
 				c.rt.Seed(t, herdr.Terminal{Address: "t8", Name: "shell", Program: "/bin/sh", State: "live", CWD: c.dir, PID: 22, CreatedMS: 5, Status: "idle"})
 				t.Setenv("HC_TERMINAL_SOCKET", os.Getenv("HC_SOCKET"))
 				t.Setenv("HC_TERMINAL_ID", "t8")

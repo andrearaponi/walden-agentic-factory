@@ -13,7 +13,11 @@ Factory folder: `{{FACTORY}}`. The paths of this file are relative to it; call t
 - **Out of scope:** <what this round does not do, even if it comes up>
 - **Time box:** <a date, or hours>. **Budget:** <a cost or quota limit, and what happens when it is reached>
 - **Operator:** <name>. Speaks <language>. Available <hours and days>. A blocking operator question alerts them automatically.
-- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>. They are written in factory.env.
+- **Telemetry:** <off, or on with the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>
+
+**The telemetry answer.** The choice is recorded in the plan's Telemetry line and in `factory.env`, and a start stores the choice it ran with in `state/telemetry-choice/`. The service, the commands of the workers, `telemetry export`, `telemetry daemon` and `close` take it. The plan's Telemetry line must have its yes, in the one form that the factory recognises: `- **Telemetry:** on, <collector>, <capture mode>`. Any other text means off. The line counts only under `## Goal`, whose heading is not translated. The collector and `full` capture need their lines in `factory.env`, whatever the destination. A collector on this machine needs the same yes. The untouched line of the plan template, and lines taken from another round, are not an answer. A yes is for one round: `init` writes none in a new round, whatever template or product it comes from. To change it during a round, stop the workers and the service, then edit the plan's line and the lines of `factory.env`, then start again.
+
+Record every answer, off included, in the plan's Telemetry line and with uncommented lines of `factory.env`. For off, the plan's answer is `off` and the line is `OTEL_EXPORTER_OTLP_ENDPOINT=""`. For a collector, the plan's answer is `on, <collector>, <capture mode>`, and the lines are `OTEL_EXPORTER_OTLP_ENDPOINT="<collector>"` and `FACTORY_OTEL_CAPTURE="<capture mode>"`, the capture mode `metadata` or `full`. Write the answers `off` and `on` in this form in every language.
 
 An item is **ready** when:
 1. its tasks are complete with Walden evidence, and `walden verify <feature>` and `walden release check <feature>` pass;

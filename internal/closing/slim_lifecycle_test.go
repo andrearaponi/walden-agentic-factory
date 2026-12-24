@@ -12,6 +12,7 @@ import (
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/boundedexec/exectest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
 func TestSlimLifecycleCloseProcess(t *testing.T) {
@@ -86,6 +87,7 @@ func TestSlimLifecycleShutdown(t *testing.T) {
 			}
 			if tc.enabled {
 				exectest.Environment(t, "http://127.0.0.1:1")
+				telemetrytest.Yes(t, f.dir, "http://127.0.0.1:1", "metadata")
 			}
 			if tc.held {
 				holdDaemonLock(t, f.dir)

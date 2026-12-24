@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -183,6 +184,16 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		return res
 	}
 	defer func() { _ = os.RemoveAll(root) }()
+	children := telemetrytest.NewChildren(filepath.Join(root, "factory", "bin", "factory"), filepath.Join(root, "factory"), "")
+	// Deferred after the removal of the folder, so that it runs before it.
+	defer func() {
+		if err := children.End(); err != nil {
+			res.err = errors.Join(res.err, err)
+		}
+		if res.err != nil || t.Failed() {
+			children.WriteLogs(t)
+		}
+	}()
 
 	// Build factory binary directly into root so everything cleans up with root.
 	repoRoot := otelRepoRoot(t)
@@ -206,6 +217,7 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	locksDir := filepath.Join(root, "locks")
 	standinDir := filepath.Join(root, "standin")
 	runtime := herdrtest.Install(t)
+	children.Connector = filepath.Join(runtime.Bin, "hc")
 	productDir := filepath.Join(root, "product")
 	factoryDir := filepath.Join(root, "factory")
 
@@ -311,6 +323,12 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 		res.err = err
 		return res
 	}
+	if mode != "off" {
+		if err := telemetrytest.SayYes(factoryDir, col.URL, mode); err != nil {
+			res.err = err
+			return res
+		}
+	}
 
 	res.roundID = otelOracleRoundID(t, factoryDir, "e2e round")
 
@@ -410,12 +428,6 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 	}
 
 	var daemonPID int
-	defer func() {
-		if daemonPID > 0 {
-			_ = syscall.Kill(daemonPID, syscall.SIGKILL)
-		}
-	}()
-
 	if mode != "off" {
 		interval := "0.2"
 		if mode == "metadata" {
@@ -810,16 +822,27 @@ func executeOtelRound(t *testing.T, mode string) (res *otelRoundResult) {
 				res.offDaemonFilesExist = true
 			}
 		}
-		// Contrast call with endpoint set.
+		// Contrast call with endpoint set. The round above ran with telemetry
+		// off, so the contrast has a round of its own that no start touched.
+		contrastDir := filepath.Join(root, "contrast")
+		if out, rc := runCmd(root, nil, builtBin, "init", contrastDir, "--skill", repoRoot, "--name", "contrast round", "--prefix", "c"); rc != 0 {
+			res.err = fmt.Errorf("factory init of the contrast round rc=%d: %s", rc, out)
+			return res
+		}
+		if err := telemetrytest.SayYes(contrastDir, col.URL, "metadata"); err != nil {
+			res.err = err
+			return res
+		}
+		contrastBin := filepath.Join(contrastDir, "bin", "factory")
 		contrastEnv := map[string]string{
 			"HERDR_ENV":                   "1",
 			"OTEL_EXPORTER_OTLP_ENDPOINT": col.URL,
 		}
-		_, _ = runCmd(factoryDir, contrastEnv, factoryBin, "notify", "contrast", "a notification")
-		if _, err := os.Stat(filepath.Join(factoryDir, "state", "telemetry", "events.jsonl")); err == nil {
+		_, _ = runCmd(contrastDir, contrastEnv, contrastBin, "notify", "contrast", "a notification")
+		if _, err := os.Stat(filepath.Join(contrastDir, "state", "telemetry", "events.jsonl")); err == nil {
 			res.contrastSpoolExists = true
 		}
-		_, _ = runCmd(factoryDir, contrastEnv, factoryBin, "telemetry", "export")
+		_, _ = runCmd(contrastDir, contrastEnv, contrastBin, "telemetry", "export")
 		res.contrastReqCount = len(col.Requests())
 	}
 

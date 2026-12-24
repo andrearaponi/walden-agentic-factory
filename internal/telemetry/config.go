@@ -58,6 +58,12 @@ type Options struct {
 	Zone       *time.Location
 	HTTPClient *http.Client
 	Sources    []Source
+	// Resolved, when set, is what ExportPass sends with, without reading the
+	// settings again: the choice that was checked is the choice that is sent.
+	Resolved *Settings
+	// sending is set by SendSettings: a worker's command then reads the
+	// settings that it may send with.
+	sending    bool
 	BeforeLock func()
 	AfterLock  func()
 }
@@ -73,6 +79,8 @@ type Settings struct {
 	SDKDisabled        string
 	Capture            string
 	Round              string
+	// Off says why the records of the round turned telemetry off.
+	Off string
 }
 
 // Config holds the resolved configuration built once for an enabled run.
@@ -114,28 +122,12 @@ func resolveFactoryDirs(factoryDir string) (absDir, realDir string) {
 	return absDir, realDir
 }
 
-// ReadSettings reads the eight OTel settings (process environment wins even when
-// empty; else factory.env; else "") and ROUND from factory.env only.
+// ReadSettings returns the eight OTel settings of the command, as
+// round.Folder.TelemetrySettings gives them, and ROUND from factory.env only.
 func ReadSettings(factoryDir string, opts Options) Settings {
-	lookup := opts.LookupEnv
-	if lookup == nil {
-		lookup = os.LookupEnv
-	}
-	absDir, realDir := resolveFactoryDirs(factoryDir)
-	folder := &round.Folder{Dir: absDir, RealDir: realDir}
-
-	get := func(name string) string {
-		if v, ok := lookup(name); ok {
-			return v
-		}
-		return folder.Setting(name)
-	}
-
-	values := make(map[string]string, 8)
-	for _, name := range round.OTelSettingNames() {
-		values[name] = get(name)
-	}
-
+	lookup, folder := settingsSource(factoryDir, opts)
+	settings := folder.TelemetrySettings(lookup, opts.sending)
+	values := settings.Values
 	return Settings{
 		Endpoint:           values["OTEL_EXPORTER_OTLP_ENDPOINT"],
 		Headers:            values["OTEL_EXPORTER_OTLP_HEADERS"],
@@ -146,11 +138,24 @@ func ReadSettings(factoryDir string, opts Options) Settings {
 		SDKDisabled:        values["OTEL_SDK_DISABLED"],
 		Capture:            values["FACTORY_OTEL_CAPTURE"],
 		Round:              folder.Setting("ROUND"),
+		Off:                settings.Off,
 	}
+}
+
+func settingsSource(factoryDir string, opts Options) (func(string) (string, bool), *round.Folder) {
+	lookup := opts.LookupEnv
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	absDir, realDir := resolveFactoryDirs(factoryDir)
+	return lookup, &round.Folder{Dir: absDir, RealDir: realDir}
 }
 
 // DisabledReason returns "" when telemetry is enabled, or a short reason when disabled.
 func DisabledReason(s Settings) string {
+	if s.Off != "" {
+		return s.Off
+	}
 	if strings.EqualFold(strings.TrimSpace(s.SDKDisabled), "true") {
 		return "OTEL_SDK_DISABLED is true"
 	}

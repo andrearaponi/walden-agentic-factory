@@ -46,6 +46,9 @@ func startCore(ctx context.Context, o Options, name, like string) error {
 		return err
 	}
 	err = b.startAll(ctx)
+	if err != nil {
+		b.takeOut(ctx)
+	}
 	if err == nil && name == "" {
 		b.roster(o.within(ctx, coreCheckLimit, b.refresh))
 	}
@@ -53,7 +56,9 @@ func startCore(ctx context.Context, o Options, name, like string) error {
 	if err != nil {
 		return err
 	}
-	if name == "" {
+	// The service is a start of its own, and would record the choice of this
+	// one: it is made only after this start has recorded its success.
+	if name == "" && (b.start.step == nil || b.start.succeeded) {
 		launchServe(ctx, b.folder.Dir, o)
 	}
 	return nil
@@ -67,13 +72,21 @@ func (b *batch) startAll(ctx context.Context) error {
 		}
 		b.reg = r
 	}
-	for _, p := range b.plans {
+	// Who is present is read before the first reservation changes the register.
+	b.start.present, _ = b.present(ctx)
+	for i, p := range b.plans {
+		b.start.last = i == len(b.plans)-1
 		name := p.row.Name
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		previous := b.reg.Members[name].ID
 		if err := b.startOne(ctx, p); err != nil {
+			// A start that is not admitted has launched nothing.
+			var refused notAdmitted
+			if errors.As(err, &refused) {
+				return refused.error
+			}
 			l := b.reg.Members[name]
 			if l.ID == previous {
 				// Failure before reservation must not name the old launch.
@@ -140,8 +153,16 @@ func (b *batch) startOne(ctx context.Context, p launchPlan) error {
 	if err != nil {
 		return err
 	}
+	// The last step comes after every refusal and just before the first launch
+	// is registered; the start lock is free again when the last one is.
+	if err := b.lastStep(ctx); err != nil {
+		return notAdmitted{err}
+	}
 	if err := b.save(); err != nil {
 		return err
+	}
+	if b.start.last {
+		b.start.step.Release()
 	}
 	request := herdr.RunRequest{Name: name, CWD: b.folder.RealDir, Argv: p.argv, RoundID: b.reg.RoundID, LaunchID: l.ID, ClaudeConfigDir: p.claudeDir}
 	deadline := b.opts.now()().Add(StartTimeout)
@@ -197,6 +218,7 @@ func (b *batch) startOne(ctx context.Context, p launchPlan) error {
 	if err := b.save(); err != nil {
 		return err
 	}
+	b.succeed()
 	if b.edit != nil {
 		return b.writeTeam(b.edit)
 	}

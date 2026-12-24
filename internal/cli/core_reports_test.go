@@ -119,6 +119,7 @@ func TestCoreOfflineCommandIsolation(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+	telemetrytest.Yes(t, c.dir, col.URL, "metadata")
 	check("| 0.25 |", "costs")
 	check("| herdr | 1 | 1 | 0 |", "tools")
 	check("| X | 0.25 | 0.00 |", "rework")
