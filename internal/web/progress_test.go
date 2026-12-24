@@ -1,0 +1,727 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andrearaponi/walden-agentic-factory/internal/board"
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
+	"github.com/andrearaponi/walden-agentic-factory/internal/status"
+)
+
+// progressStart is the time of the first event of a round of these tests.
+var progressStart = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
+const (
+	progressCommit  = "1111111"
+	progressAgainst = "2222222"
+)
+
+// progressRound is a round of the tests of Progress: a folder, a log written by
+// hand and the fake Core.
+type progressRound struct {
+	t      *testing.T
+	dir    string
+	locks  string
+	team   *herdrtest.Team
+	events []board.Event
+	clock  time.Time // of the next event
+	now    time.Time // of the reading
+	zone   *time.Location
+}
+
+// newProgressRound makes a round whose team has the agents, registered and
+// idle.
+func newProgressRound(t *testing.T, agents ...string) *progressRound {
+	t.Helper()
+	if len(agents) == 0 {
+		agents = []string{"wf-orch", "wf-spec", "wf-impl", "wf-rev", "wf-tester"}
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &progressRound{t: t, dir: filepath.Join(root, "factory"), locks: filepath.Join(root, "locks"),
+		clock: progressStart, now: progressStart.Add(12 * time.Hour), zone: time.UTC} // clock-bound
+	for _, folder := range []string{r.at("board"), r.at("state"), r.locks} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var team strings.Builder
+	for _, name := range agents {
+		role := "implementer"
+		if strings.HasSuffix(name, "orch") {
+			role = "orchestrator"
+		}
+		fmt.Fprintf(&team, "%s\t%s\tclaude\tnone\t-\n", name, role)
+	}
+	r.write(r.at("team.tsv"), team.String())
+	r.write(r.at("factory.env"), "ROUND=\"demo\"\nLOCK_DIR=\""+r.locks+"\"\n")
+	r.team = herdrtest.RegisterTeam(t, r.dir, nil)
+	r.put("assistant", "log.opened", "", map[string]any{"format": 1, "round": "demo", "version": "0.10.0"}, "")
+	return r
+}
+
+func (r *progressRound) at(parts ...string) string {
+	return filepath.Join(append([]string{r.dir}, parts...)...)
+}
+
+func (r *progressRound) write(path, content string) {
+	r.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// wait moves the clock of the events on.
+func (r *progressRound) wait(minutes int) {
+	r.clock = r.clock.Add(time.Duration(minutes) * time.Minute) // clock-bound
+}
+
+// put writes an event at the clock of the round and folds the log, so that a
+// log that the board refuses fails the test.
+func (r *progressRound) put(actor, typ, item string, data map[string]any, text string, ref ...int64) int64 {
+	r.t.Helper()
+	return r.putAt(r.clock.UTC().Format("2006-01-02T15:04:05.000Z"), actor, typ, item, data, text, ref...)
+}
+
+func (r *progressRound) putAt(at, actor, typ, item string, data map[string]any, text string, ref ...int64) int64 {
+	r.t.Helper()
+	if data == nil {
+		data = map[string]any{}
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	e := board.Event{Seq: int64(len(r.events) + 1), At: at, Actor: actor, Type: typ, Data: raw, Text: text}
+	if item != "" {
+		e.Item = &item
+	}
+	if len(ref) > 0 {
+		e.Ref = &ref[0]
+	}
+	r.events = append(r.events, e)
+	if _, err := board.Fold(r.events); err != nil {
+		r.t.Fatalf("the log is not valid: %v", err)
+	}
+	r.save("")
+	return e.Seq
+}
+
+// save writes the log, with tail after its last event.
+func (r *progressRound) save(tail string) {
+	r.t.Helper()
+	var out strings.Builder
+	for _, e := range r.events {
+		line, err := json.Marshal(e)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		out.Write(append(line, '\n'))
+	}
+	r.write(r.at("board", "events.jsonl"), out.String()+tail)
+}
+
+// add records an item with a worktree wt/<repo>/<id> for each repository.
+func (r *progressRound) add(id, feature string, repos ...string) {
+	r.t.Helper()
+	if len(repos) == 0 {
+		repos = []string{"app"}
+	}
+	var worktrees []any
+	for _, repo := range repos {
+		worktrees = append(worktrees, map[string]any{"repo": repo, "path": "wt/" + repo + "/" + id,
+			"branch": "fs/" + id, "base": "origin/main"})
+	}
+	data := map[string]any{"title": "Item " + id, "kind": "maintenance", "source": "plan", "worktrees": worktrees}
+	if feature != "" {
+		data["kind"], data["feature"] = "feature", feature
+	}
+	r.put("wf-orch", "item.added", id, data, "")
+}
+
+// assign gives a step of an item, or of the round with no item.
+func (r *progressRound) assign(item, to, step string, on ...string) int64 {
+	r.t.Helper()
+	data := map[string]any{"to": to, "step": step}
+	if len(on) > 0 {
+		data["on"] = on[0]
+	}
+	return r.put("wf-orch", "item.assigned", item, data, "")
+}
+
+func (r *progressRound) done(item, step string) int64 {
+	r.t.Helper()
+	return r.put("wf-impl", "step.done", item, map[string]any{"step": step}, "")
+}
+
+func (r *progressRound) block(item, step, reason string) {
+	r.t.Helper()
+	r.put("wf-impl", "step.blocked", item, map[string]any{"step": step, "reason": reason}, "")
+}
+
+// step gives a step and closes it after the minutes.
+func (r *progressRound) step(item, step string, minutes int, on ...string) {
+	r.t.Helper()
+	r.assign(item, "wf-impl", step, on...)
+	r.wait(minutes)
+	r.done(item, step)
+}
+
+// review writes a review.round, with a new finding for each severity, and
+// closes the findings that closes names. It returns the ids of the new ones.
+func (r *progressRound) review(item string, round int, on string, severities []string, closes ...string) []string {
+	r.t.Helper()
+	state, err := board.Fold(r.events)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var track *board.Track
+	for _, it := range state.Items {
+		if it.ID == item {
+			track = &it.Track
+		}
+	}
+	if item == "" {
+		track = state.RoundSteps["integration"]
+	}
+	before := 0
+	if track != nil {
+		for _, f := range track.Findings {
+			if f.Round == round {
+				before++
+			}
+		}
+	}
+	var ids []string
+	findings := []any{}
+	counts := map[string]int{"blocker": 0, "major": 0, "minor": 0, "nit": 0}
+	for i, s := range severities {
+		counts[s]++
+		ids = append(ids, fmt.Sprintf("%d.%d", round, before+i+1))
+		findings = append(findings, map[string]any{"id": ids[i], "severity": s,
+			"owner": "wf-impl", "place": "a", "title": "t", "detail": "d"})
+	}
+	data := map[string]any{"round": round, "on": on, "commits": map[string]string{"app": progressCommit},
+		"findings": findings, "counts": counts}
+	if len(closes) > 0 {
+		data["closes"] = closes
+	}
+	r.put("wf-rev", "review.round", item, data, "")
+	return ids
+}
+
+// codeReview gives the review step of an item and closes it with its findings.
+func (r *progressRound) codeReview(item string, severities []string, closes ...string) []string {
+	r.t.Helper()
+	r.assign(item, "wf-rev", "review", "code")
+	return r.review(item, 1, "code", severities, closes...)
+}
+
+// drop drops an item, after the decision that says so.
+func (r *progressRound) drop(item string) {
+	r.t.Helper()
+	seq := r.put("wf-orch", "decision", item, map[string]any{"decision": "drop it", "by": "assistant"}, "")
+	r.put("wf-orch", "item.dropped", item, nil, "", seq)
+}
+
+// ask asks the question with that number, after as many answered ones that
+// block nothing as the numbers before it need.
+func (r *progressRound) ask(number int, item, audience string, blocking bool, text string) {
+	r.t.Helper()
+	state, err := board.Fold(r.events)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for n := len(state.Questions) + 1; n < number; n++ {
+		r.put("wf-orch", "question.asked", "",
+			map[string]any{"number": n, "audience": "assistant", "blocking": false, "question": "Noted?"}, "")
+		r.answer(n)
+	}
+	r.put("wf-orch", "question.asked", item,
+		map[string]any{"number": number, "audience": audience, "blocking": blocking, "question": text}, "")
+}
+
+func (r *progressRound) answer(number int) {
+	r.t.Helper()
+	r.put("assistant", "question.answered", "", map[string]any{"number": number, "answer": "yes", "by": "assistant"}, "")
+}
+
+func (r *progressRound) request(item, repo string) {
+	r.t.Helper()
+	r.put("wf-orch", "merge.requested", item,
+		map[string]any{"repo": repo, "branch": "fs/" + item, "commit": progressCommit, "against": progressAgainst}, "")
+}
+
+func (r *progressRound) merged(item, repo string) {
+	r.t.Helper()
+	r.put("assistant", "merge.done", item,
+		map[string]any{"repo": repo, "commit": progressCommit, "tree": strings.Repeat("3", 40), "as_predicted": true}, "")
+}
+
+func (r *progressRound) merge(item, repo string) {
+	r.t.Helper()
+	r.request(item, repo)
+	r.merged(item, repo)
+}
+
+func (r *progressRound) deliver() {
+	r.t.Helper()
+	r.put("assistant", "delivery.merged", "", map[string]any{"head": progressCommit}, "")
+}
+
+// address is where the fake Core has the agent.
+func (r *progressRound) address(name string) string {
+	r.t.Helper()
+	record, ok := r.team.Records[name]
+	if !ok {
+		r.t.Fatalf("no agent %s", name)
+	}
+	return record.Address
+}
+
+// report sets the word that Core reports for the agent.
+func (r *progressRound) report(name, word string) {
+	r.t.Helper()
+	r.team.Core.Report(r.address(name), word, 200)
+}
+
+// read is one reading of the round, with the part Progress or without it.
+func (r *progressRound) read(progress bool) (*status.Data, error) {
+	opts := status.DefaultOptions()
+	opts.Herdr = r.team.Core
+	opts.Now = func() time.Time { return r.now }
+	opts.Zone = r.zone
+	opts.DiskFree = func(string) (float64, error) { return 100, nil }
+	opts.Progress = progress
+	res, err := status.Read(context.Background(), r.dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+// pageOf is the answer of the handler of the page to GET /.
+func pageOf(t *testing.T, progress bool, rounds ...*progressRound) string {
+	t.Helper()
+	var folders []string
+	byFolder := map[string]*progressRound{}
+	for _, r := range rounds {
+		folders = append(folders, r.dir)
+		byFolder[r.dir] = r
+	}
+	first := rounds[0]
+	srv := New(Config{Folders: folders, Keep: 0, Now: func() time.Time { return first.now }, Zone: first.zone,
+		Read: func(_ context.Context, folder string) (*status.Data, error) { return byFolder[folder].read(progress) }})
+	rec := httptest.NewRecorder()
+	srv.Handler([]string{"view.test"}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://view.test/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the page: %d %s", rec.Code, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+func (r *progressRound) page() string {
+	r.t.Helper()
+	return pageOf(r.t, true, r)
+}
+
+// words is markup without its tags.
+func words(markup string) string {
+	return html.UnescapeString(anyTag.ReplaceAllString(markup, ""))
+}
+
+// progressSection is the part Progress of the first panel, or empty.
+func progressSection(page string) string {
+	_, rest, found := strings.Cut(page, `<h3>Progress</h3>`)
+	if !found {
+		return ""
+	}
+	section, _, _ := strings.Cut(rest, `</section>`)
+	return section
+}
+
+var factRow = regexp.MustCompile(`(?s)<div><dt>(.*?)</dt><dd>(.*?)</dd></div>`)
+
+// facts is the rows of Progress, by their names, without tags.
+func facts(page string) map[string]string {
+	out := map[string]string{}
+	for _, m := range factRow.FindAllStringSubmatch(progressSection(page), -1) {
+		out[words(m[1])] = words(m[2])
+	}
+	return out
+}
+
+func wantFact(t *testing.T, page, name, want string) {
+	t.Helper()
+	if got := facts(page)[name]; got != want {
+		t.Errorf("%s:\n%q\nwant:\n%q", name, got, want)
+	}
+}
+
+// itemRow is a row of Items: its five cells without the state, the state, and
+// the lines of its second row.
+type itemRow struct {
+	cells []string
+	state string
+	more  []string
+	raw   string // the second row as it is in the page
+}
+
+var (
+	tableRow  = regexp.MustCompile(`(?s)<tr class="([^"]*)">(.*?)</tr>`)
+	tableCell = regexp.MustCompile(`(?s)<td[^>]*>(.*?)</td>`)
+	nowState  = regexp.MustCompile(`(?s)<small class="now">(.*?)</small>`)
+	moreLine  = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
+)
+
+// itemRows is the rows of the section Items, by item id.
+func itemRows(t *testing.T, page string) map[string]*itemRow {
+	t.Helper()
+	_, rest, _ := strings.Cut(page, `<h3>Items</h3>`)
+	section, _, _ := strings.Cut(rest, `</section>`)
+	out := map[string]*itemRow{}
+	var last *itemRow
+	for _, row := range tableRow.FindAllStringSubmatch(section, -1) {
+		if strings.HasPrefix(row[1], "more") {
+			last.raw = row[2]
+			// The details of an item have lines of their own.
+			lines, _, _ := strings.Cut(row[2], `<details`)
+			for _, l := range moreLine.FindAllStringSubmatch(lines, -1) {
+				last.more = append(last.more, words(l[1]))
+			}
+			continue
+		}
+		r := &itemRow{}
+		if m := nowState.FindStringSubmatch(row[2]); m != nil {
+			r.state = words(m[1])
+		}
+		for _, c := range tableCell.FindAllStringSubmatch(nowState.ReplaceAllString(row[2], ""), -1) {
+			r.cells = append(r.cells, c[1])
+		}
+		id, _, found := strings.Cut(strings.TrimPrefix(r.cells[0], "<b>"), "</b>")
+		if !found {
+			t.Fatalf("a row without an item: %s", row[2])
+		}
+		out[html.UnescapeString(id)] = r
+		last = r
+	}
+	return out
+}
+
+func wantState(t *testing.T, rows map[string]*itemRow, id, want string) {
+	t.Helper()
+	got := ""
+	if r := rows[id]; r != nil {
+		got = r.state
+	}
+	if got != want {
+		t.Errorf("state of %s: %q, want %q", id, got, want)
+	}
+}
+
+func wantMore(t *testing.T, rows map[string]*itemRow, id string, want ...string) {
+	t.Helper()
+	var got []string
+	if r := rows[id]; r != nil {
+		got = r.more
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("second row of %s:\n%q\nwant:\n%q", id, got, want)
+	}
+}
+
+func TestProgressR1AC1(t *testing.T) {
+	r := newProgressRound(t)
+	for _, id := range []string{"D1", "D2", "I", "M", "Q", "X"} {
+		r.add(id, "")
+	}
+	r.merge("D1", "app")
+	r.merge("D2", "app")
+	r.deliver()
+	r.merge("I", "app")
+	r.assign("M", "wf-impl", "implementation")
+	r.drop("X")
+	wantFact(t, r.page(), "Items",
+		"3 of 5 integrated, 2 of those delivered; 2 left, 0 with a merge requested; counted apart, dropped: 1")
+
+	// A diagnostic that has reported, and a merge requested.
+	r.put("wf-orch", "item.added", "R", map[string]any{"title": "Look", "kind": "reproduce-first", "source": "plan",
+		"scope": "diagnostic-only", "worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/R",
+			"branch": "fs/R", "base": "origin/main"}}}, "")
+	r.step("R", "reproduction", 5)
+	r.done("M", "implementation")
+	r.request("M", "app")
+	wantFact(t, r.page(), "Items",
+		"3 of 5 integrated, 2 of those delivered; 2 left, 1 with a merge requested; counted apart, dropped: 1, reported diagnostics: 1")
+
+	// Every item integrated and nothing delivered is not a finished round.
+	all := newProgressRound(t)
+	all.add("A", "")
+	all.add("B", "")
+	all.merge("A", "app")
+	all.merge("B", "app")
+	wantFact(t, all.page(), "Items",
+		"2 of 2 integrated, 0 of those delivered; 0 left, 0 with a merge requested; the delivery is still to come")
+
+	wantFact(t, newProgressRound(t).page(), "Items", "the board has no item")
+
+	// Merged in one repository, with an open request in the other: left, and
+	// Health counts it as integrated.
+	two := newProgressRound(t)
+	two.add("A", "", "app", "web")
+	two.add("B", "")
+	two.request("A", "app")
+	two.request("A", "web")
+	two.merged("A", "app")
+	two.merge("B", "app")
+	page := two.page()
+	wantFact(t, page, "Items",
+		"1 of 2 integrated (1 more with a merge still open), 0 of those delivered; 1 left, 1 with a merge requested")
+	if health := healthSection(page); !strings.Contains(health, "0 delivered, 2 integrated") {
+		t.Errorf("Health: %s", health)
+	}
+}
+
+func TestProgressR1AC2(t *testing.T) {
+	r := newProgressRound(t)
+	for _, id := range []string{"DEL", "INT", "DRP", "REQ", "OPN", "BLK", "PAU", "QUE", "NOT", "TSK", "DSG", "IMP", "BACK"} {
+		r.add(id, "")
+	}
+	r.put("wf-orch", "item.added", "REP", map[string]any{"title": "Look", "kind": "reproduce-first", "source": "plan",
+		"scope": "diagnostic-only", "worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/REP",
+			"branch": "fs/REP", "base": "origin/main"}}}, "")
+	r.step("REP", "reproduction", 1)
+	r.merge("DEL", "app")
+	r.deliver()
+	r.merge("INT", "app")
+	r.drop("DRP")
+	r.step("REQ", "implementation", 1)
+	r.request("REQ", "app")
+	r.assign("OPN", "wf-impl", "implementation")
+	r.assign("BLK", "wf-impl", "implementation")
+	r.block("BLK", "implementation", "no key")
+	r.assign("PAU", "wf-impl", "implementation")
+	r.put("wf-impl", "step.paused", "PAU", map[string]any{"step": "implementation"}, "")
+	r.ask(40, "QUE", "operator", true, "Which one?")
+
+	// Tasks approved, design closed and implementation closed.
+	r.assign("TSK", "wf-rev", "round0", "tasks")
+	r.review("TSK", 0, "tasks", nil)
+	r.put("assistant", "approval", "TSK", map[string]any{"feature": "f", "phase": "tasks",
+		"commits": map[string]string{"app": progressCommit}, "walden": "0.21.0"}, "", int64(len(r.events)))
+	r.step("DSG", "design", 1)
+	r.step("IMP", "implementation", 1)
+
+	// Merged, given back and corrected.
+	r.merge("BACK", "app")
+	r.step("BACK", "fixes", 1)
+	r.now = r.clock.Add(5 * time.Minute) // clock-bound
+
+	page := r.page()
+	rows := itemRows(t, page)
+	for id, state := range map[string]string{
+		"DEL": "delivered ✓", "INT": "integrated ✓", "DRP": "dropped", "REQ": "merge requested",
+		"REP": "reported ✓", "OPN": "open", "BLK": "blocked", "PAU": "paused", "QUE": "question open",
+		"NOT": "not started", "TSK": "next step not given", "DSG": "next step not given",
+		"IMP": "next step not given", "BACK": "next step not given",
+	} {
+		wantState(t, rows, id, state)
+	}
+	wantMore(t, rows, "TSK", "last result: tasks approved 8 min ago")
+	wantMore(t, rows, "DSG", "last result: design closed 7 min ago")
+	wantMore(t, rows, "IMP", "code not reviewed", "last result: implementation closed 6 min ago")
+	wantMore(t, rows, "BACK", "last result: fixes closed 5 min ago")
+
+	// The present cells are those of the page without the feature, and a merge
+	// request is not called waiting.
+	without := itemRows(t, pageOf(t, false, r))
+	for id, row := range rows {
+		if !slices.Equal(row.cells, without[id].cells) {
+			t.Errorf("cells of %s:\n%q\nwithout the feature:\n%q", id, row.cells, without[id].cells)
+		}
+	}
+	if len(rows) != len(without) {
+		t.Errorf("%d rows, %d without the feature", len(rows), len(without))
+	}
+	if waiting := words(rows["REQ"].cells[3]); waiting != "" {
+		t.Errorf("Waiting for of REQ: %q", waiting)
+	}
+
+	// Requested again, and a new assignment that voids a request.
+	r.request("BACK", "app")
+	wantState(t, itemRows(t, r.page()), "BACK", "merge requested")
+	r.assign("BACK", "wf-impl", "fixes")
+	wantState(t, itemRows(t, r.page()), "BACK", "open")
+}
+
+func TestProgressR1AC3(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("A", "")
+	r.add("Z", "")
+	r.step("A", "implementation", 1)
+	wantMore(t, itemRows(t, r.page()), "A", "code not reviewed", "last result: implementation closed 11 h 59 min ago")
+
+	review := func() string {
+		t.Helper()
+		row := itemRows(t, r.page())["A"]
+		if len(row.more) == 0 {
+			return ""
+		}
+		return row.more[0]
+	}
+	want := func(words string) {
+		t.Helper()
+		if got := review(); got != words {
+			t.Errorf("code review:\n%q\nwant:\n%q", got, words)
+		}
+	}
+
+	major := r.codeReview("A", []string{"major"})
+	want("last code review: 1 major open")
+	r.step("A", "fixes", 1)
+	want("last code review: 1 major open; found before fixes closed since")
+	minors := r.codeReview("A", []string{"minor", "minor"}, major...)
+	want("last code review: 2 minor open, no blocker and no major ✓")
+	r.codeReview("A", nil, minors...)
+	want("last code review: no blocker and no major open ✓")
+	r.step("A", "design", 1)
+	want("last code review: no blocker and no major open; design closed since: nothing was reviewed since")
+	r.merge("A", "app")
+	want("last code review: no blocker and no major open; design closed since: nothing was reviewed since")
+
+	// A clean review again, then a round 0 with a blocker, which is no code
+	// review and changes nothing of it.
+	r.codeReview("A", nil)
+	want("last code review: no blocker and no major open ✓")
+	r.assign("A", "wf-rev", "round0", "design")
+	r.review("A", 0, "design", []string{"blocker"})
+	want("last code review: no blocker and no major open ✓")
+
+	// A clean round 0 is no code review: nothing without an implementation,
+	// and not reviewed with one.
+	r.step("Z", "design", 1)
+	r.assign("Z", "wf-rev", "round0", "design")
+	r.review("Z", 0, "design", nil)
+	if more := itemRows(t, r.page())["Z"].more; slices.ContainsFunc(more, func(s string) bool { return strings.Contains(s, "review") }) {
+		t.Errorf("Z has had no implementation: %q", more)
+	}
+	r.step("Z", "implementation", 1)
+	r.now = r.clock.Add(5 * time.Minute) // clock-bound
+	wantMore(t, itemRows(t, r.page()), "Z", "code not reviewed", "last result: implementation closed 5 min ago")
+}
+
+func TestProgressR1AC4(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("A", "")
+	rows := func(want string) {
+		t.Helper()
+		page := r.page()
+		wantFact(t, page, "Round steps", want)
+		if strings.Contains(facts(page)["Round steps"], "passed") {
+			t.Error("a closed step is not said to have passed")
+		}
+	}
+	rows("integration not started; test not started; verify not started")
+	r.assign("", "wf-impl", "integration")
+	rows("integration open; test not started; verify not started")
+	r.done("", "integration")
+	r.assign("", "wf-tester", "test")
+	r.block("", "test", "no browser")
+	rows("integration closed; test blocked; verify not started")
+	r.assign("", "wf-orch", "verify")
+	r.put("wf-orch", "step.paused", "", map[string]any{"step": "verify"}, "")
+	rows("integration closed; test blocked; verify paused")
+	r.assign("", "wf-rev", "integration")
+	rows("integration open; test blocked; verify paused")
+	r.review("", 1, "code", nil)
+	rows("integration closed; test blocked; verify paused")
+}
+
+func TestProgressR1AC7(t *testing.T) {
+	r := newProgressRound(t)
+	for _, id := range []string{"DEL", "INT", "PART", "REQ", "CLN", "DRT", "LATE", "IMP", "DRP", "NOT", "OPN", "BLK", "PAU", "QUE"} {
+		r.add(id, "")
+	}
+	r.put("wf-orch", "item.added", "REP", map[string]any{"title": "Look", "kind": "reproduce-first", "source": "plan",
+		"scope": "diagnostic-only", "worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/REP",
+			"branch": "fs/REP", "base": "origin/main"}}}, "")
+	r.step("REP", "reproduction", 1)
+	r.merge("DEL", "app")
+	r.deliver()
+	r.merge("INT", "app")
+	r.request("PART", "web")
+	r.merge("PART", "app")
+	r.request("REQ", "app")
+	r.codeReview("CLN", nil)
+	r.codeReview("DRT", []string{"major"})
+	r.codeReview("LATE", nil)
+	r.step("LATE", "design", 1)
+	r.step("IMP", "implementation", 1)
+	r.drop("DRP")
+	r.assign("OPN", "wf-impl", "implementation")
+	r.assign("BLK", "wf-impl", "implementation")
+	r.block("BLK", "implementation", "no key")
+	r.assign("PAU", "wf-impl", "implementation")
+	r.put("wf-impl", "step.paused", "PAU", map[string]any{"step": "implementation"}, "")
+	r.ask(40, "QUE", "operator", true, "Which one?")
+	r.step("", "integration", 1)
+
+	page := r.page()
+	rows := itemRows(t, page)
+	var marked []string
+	for id, row := range rows {
+		if strings.Contains(row.state, "✓") {
+			marked = append(marked, id+" state")
+		}
+		for _, line := range row.more {
+			if strings.Contains(line, "✓") {
+				marked = append(marked, id+" review")
+			}
+		}
+	}
+	slices.Sort(marked)
+	if want := []string{"CLN review", "DEL state", "INT state", "REP state"}; !slices.Equal(marked, want) {
+		t.Errorf("marks: %q, want %q", marked, want)
+	}
+	part := progressSection(page)
+	if strings.Contains(part, "✓") {
+		t.Errorf("a mark in Progress: %s", part)
+	}
+	const hidden = `<span aria-hidden="true">✓</span>`
+	if n := strings.Count(page, "✓"); n != 4 || n != strings.Count(page, hidden) {
+		t.Errorf("%d marks, %d hidden from a screen reader", n, strings.Count(page, hidden))
+	}
+
+	// Without the marks and the classes the text is the same and names every
+	// state.
+	bare := regexp.MustCompile(` class="[^"]*"`).ReplaceAllString(strings.ReplaceAll(page, hidden, ""), "")
+	_, body, _ := strings.Cut(bare, "<body>")
+	text := words(body)
+	_, styled, _ := strings.Cut(page, "<body>")
+	if text != words(strings.ReplaceAll(styled, hidden, "")) {
+		t.Error("the text differs without the classes")
+	}
+	for _, state := range []string{"delivered", "integrated", "merge requested", "reported", "dropped", "not started",
+		"next step not given", "open", "blocked", "paused", "question open"} {
+		if !strings.Contains(text, state) {
+			t.Errorf("the text does not name the state %q", state)
+		}
+	}
+}

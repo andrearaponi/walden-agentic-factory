@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-24T15:09:50Z
-last_modified: 2026-12-24T15:09:50Z
+last_modified: 2026-12-24T15:20:40Z
 approved_fingerprint: sha256:98d7c0d80d384fc902fdb80d3e32c52a1a51ce33ea4de59a54bcb75043fc9e08
 source_design_approved_at: 2026-12-24T14:39:24Z
 source_design_fingerprint: sha256:2238a1af2d7e3a61783516af9b0d5905f5d6933bb464ce05639121a8f083bb14
@@ -62,7 +62,7 @@ The approved requirements hold the words and the numbers of every check, and the
 
 **For the code review.** The review reads the page once as the operator would, in the scene, and judges the mutations that each task names. They are tried only in the separate Linux place.
 
-- [ ] 1. Show in `factory view` what is done and what is left
+- [x] 1. Show in `factory view` what is done and what is left
   - Requirements: `R1.AC1`, `R1.AC2`, `R1.AC3`, `R1.AC4`, `R1.AC7`, `NFR1`, `NFR4`, `C2`, `C4`
   - Design: Parts, States, owners and obstacles, The page
   - Add `Options.Progress`, `Data.Progress` and `Item.Progress` to `internal/status/status.go`, and `internal/status/progress.go` with the states, the counts, the round steps and the last code review. Turn the reader in `internal/cli/view.go` into `viewReader`, which sets the option. Add `internal/web/progress.go`, and in `internal/web/page.go` the block before the sections, the state under the chip, the second row and the style.
