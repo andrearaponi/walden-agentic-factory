@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,6 +42,8 @@ func TestLaunchSafetyRule(t *testing.T) {
 		offLine = RecordDisabledLine
 		active  = RecordActiveChoice
 		file    = RecordChoiceFile
+		// What only the doubt about the log brings is refused by the log.
+		eventLog = RecordEventLog
 	)
 
 	tests := []struct {
@@ -86,8 +89,8 @@ func TestLaunchSafetyRule(t *testing.T) {
 		{"tentative alone, same", choiceMetaA, yesMeta, lineA, stored(StoredParts{Tentative: tentative(choiceMetaA)}), false, true, false, nil},
 
 		{"before without doubt", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceMetaA)}}), false, true, false, nil},
-		{"before with doubt", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceMetaA)}}), true, true, true, []string{active}},
-		{"limit that stood before, with doubt", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceFullA), Limit: ptr(choiceMetaA)}}), true, true, true, []string{active}},
+		{"before with doubt", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceMetaA)}}), true, true, true, []string{eventLog}},
+		{"limit that stood before, with doubt", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceFullA), Limit: ptr(choiceMetaA)}}), true, true, true, []string{eventLog}},
 		{"doubt with nothing before", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{}}), true, true, false, nil},
 		{"all parts, within the least", choiceMetaA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceFullA), Limit: ptr(choiceFullA)}, Limit: ptr(choiceMetaA), Tentative: tentative(choiceFullA)}), true, true, false, nil},
 		{"all parts, beyond one", choiceFullA, yesFull, linesFullA, stored(StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceFullA), Limit: ptr(choiceFullA)}, Limit: ptr(choiceMetaA), Tentative: tentative(choiceFullA)}), false, true, true, []string{active}},
@@ -474,5 +477,160 @@ func TestLaunchSafetyPlanYes(t *testing.T) {
 		if got := PlanAnswerOf(text); got.Yes || got.Cause == "" {
 			t.Errorf("%s: %+v, want off with a cause", name, got)
 		}
+	}
+}
+
+// workerRound is a round with a yes to full, one registered launch and a stored
+// choice, and the environment of a command of that launch or of another one.
+func workerRound(t *testing.T, stored string) (*Folder, func(registered bool, settings map[string]string) func(string) (string, bool)) {
+	t.Helper()
+	dir := makeFolder(t, "wf-impl\timplementer\n")
+	writeFile(t, filepath.Join(dir, "PLAN.md"), "## Goal\n\n"+TelemetryLabel+" on, "+collectorA+", full\n")
+	writeFile(t, filepath.Join(dir, "factory.env"),
+		"OTEL_EXPORTER_OTLP_ENDPOINT=\""+collectorA+"\"\nFACTORY_OTEL_CAPTURE=\"full\"\n")
+	if stored != "" {
+		writeFile(t, filepath.Join(dir, "state", ChoiceDir, ChoiceFile), stored)
+	}
+	folder, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := folder.LockLaunches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	register, err := lock.Load("core-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, err := register.Reserve("wf-impl", "implementer", "pi", "/tools/pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Save(register); err != nil {
+		t.Fatal(err)
+	}
+	return folder, func(registered bool, settings map[string]string) func(string) (string, bool) {
+		id := launch.ID
+		if !registered {
+			id = "another-launch"
+		}
+		return func(name string) (string, bool) {
+			if name == LaunchEnv {
+				return id, true
+			}
+			value, ok := settings[name]
+			return value, ok
+		}
+	}
+}
+
+// TestLaunchSafetyDoubtSendsNoMore: in a doubt about the event log neither a
+// pass of the service nor a worker's export sends more than what stood before
+// and, with nothing confirmed there, the command's own settings allow. A
+// refusal that only the doubt brings names the log.
+func TestLaunchSafetyDoubtSendsNoMore(t *testing.T) {
+	ptr := func(c Choice) *Choice { return &c }
+	overMeta := StoredParts{Confirmed: ptr(choiceFullA), Before: &BeforeParts{Confirmed: ptr(choiceMetaA)}}
+	firstStart := StoredParts{Confirmed: ptr(choiceMetaA), Before: &BeforeParts{}}
+	elsewhere := map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": collectorB}
+
+	tests := []struct {
+		name    string
+		parts   StoredParts
+		closed  bool
+		worker  map[string]string // the settings of the worker's command
+		service Choice
+		export  Choice // of the worker
+	}{
+		{"no doubt", overMeta, false, nil, choiceFullA, choiceFullA},
+		{"what stood before", overMeta, true, nil, choiceMetaA, choiceMetaA},
+		{"a first start, no doubt", firstStart, false, elsewhere, choiceMetaA, choiceMetaA},
+		{"a first start, own settings that are not supported", firstStart, true, elsewhere, choiceOff, choiceOff},
+		{"a first start, own settings that are supported", firstStart, true, nil, choiceOff, choiceMetaA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content, err := tt.parts.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder, env := workerRound(t, string(content))
+			if tt.closed {
+				writeFile(t, filepath.Join(folder.Dir, "board", "events.jsonl"),
+					makeEventLine(t, 1, "2026-12-09T10:00:00.000Z", "factory", "log.opened", nil,
+						map[string]any{"format": 1, "round": "r", "version": "0.5.0"}, "")+"\n"+
+						makeEventLine(t, 2, "2026-12-09T10:01:00.000Z", "assistant", "round.closed", nil, map[string]any{}, "")+"\n")
+			}
+			same := func(got, want Choice) bool {
+				return got.On == want.On && (!want.On || got == want)
+			}
+
+			service, cause := folder.Records(false).ServiceChoice()
+			if !same(service, tt.service) {
+				t.Errorf("the service sends %q, not %q (%s)", service.Text(), tt.service.Text(), cause)
+			}
+			if !tt.service.On && !strings.Contains(cause, RecordEventLog) {
+				t.Errorf("the service pauses with %q", cause)
+			}
+
+			settings := folder.TelemetrySettings(env(true, tt.worker), true)
+			if got := settings.Choice(); !same(got, tt.export) {
+				t.Errorf("the worker exports %q, not %q (%s)", got.Text(), tt.export.Text(), settings.Off)
+			}
+			if !tt.export.On && !strings.Contains(settings.Off, RecordEventLog) {
+				t.Errorf("the worker's export is off with %q", settings.Off)
+			}
+
+			// With full confirmed, a typed export of full is held back by
+			// the doubt alone, and names the log.
+			if tt.parts.Confirmed.Capture != "full" {
+				return
+			}
+			refusal := folder.Records(false).MaySend(choiceFullA)
+			switch {
+			case tt.closed && (refusal == nil || !slices.Equal(refusal.Records, []string{RecordEventLog})):
+				t.Errorf("a typed export of full: %v", refusal)
+			case !tt.closed && refusal != nil:
+				t.Errorf("a typed export of full with no doubt: %v", refusal)
+			}
+		})
+	}
+}
+
+// TestLaunchSafetyNoChoiceLeft: a file that holds no choice, as a first start
+// leaves that took its choice out, is no stored choice for a command that only
+// records. A file that holds anything, or cannot be read, still is one, and
+// what may send is asked of the file in every case.
+func TestLaunchSafetyNoChoiceLeft(t *testing.T) {
+	off := `{"on":false}`
+	meta := `{"on":true,"collector":"` + collectorA + `","capture":"metadata"}`
+	tests := []struct {
+		name    string
+		stored  string
+		records bool // a command of a launch that is not registered records
+		sends   bool // and exports
+	}{
+		{"no file", "", true, true},
+		{"nothing left", `{"version":1}`, true, false},
+		{"nothing left, before either", `{"version":1,"before":{}}`, true, false},
+		{"confirmed off", `{"version":1,"confirmed":` + off + `}`, false, false},
+		{"a limit", `{"version":1,"limit":` + off + `}`, false, false},
+		{"something before", `{"version":1,"before":{"limit":` + meta + `}}`, false, false},
+		{"a start that runs", `{"version":1,"tentative":{"choice":` + meta + `,"file":".start-1-a"}}`, false, false},
+		{"damaged", `{"version":1,`, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			folder, env := workerRound(t, tt.stored)
+			lookup := env(false, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": collectorA})
+			if got := folder.TelemetrySettings(lookup, false); got.Enabled() != tt.records {
+				t.Errorf("records: %t (%s)", got.Enabled(), got.Off)
+			}
+			if got := folder.TelemetrySettings(lookup, true); got.Enabled() != tt.sends {
+				t.Errorf("sends: %t (%s)", got.Enabled(), got.Off)
+			}
+		})
 	}
 }

@@ -264,6 +264,21 @@ func (w *world) startFiles() []string {
 	return names
 }
 
+// newCloseTemp returns the temporary file that no close holds: the one that the
+// close which stops now has just written.
+func (r *run) newCloseTemp() string {
+	entries, err := os.ReadDir(r.w.state)
+	must(err)
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, round.ClosedTempPrefix) &&
+			!slices.ContainsFunc(r.actors, func(a *actor) bool { return a.temp == name }) {
+			return name
+		}
+	}
+	return ""
+}
+
 func (w *world) closedMark() os.FileInfo {
 	info, err := os.Stat(filepath.Join(w.state, "closed"))
 	if err != nil {
@@ -306,6 +321,7 @@ type actor struct {
 	waitsAfter string
 	step       *round.LastStep
 	file       string // its own file in state/
+	temp       string // the temporary file of a close that is held
 
 	// What a start keeps in mind: whether the lock that it takes is the
 	// exclusive one, and what it read at step 3.
@@ -579,6 +595,9 @@ func (r *run) park(a *actor, point string) string {
 		}
 	}
 	a.point, a.waiting = point, point == pointWaiting
+	if point == string(round.PointCloseTemp) {
+		a.temp = r.newCloseTemp()
+	}
 	a.parked <- struct{}{}
 	what := <-a.resume
 	if what == "die" {
@@ -837,7 +856,8 @@ func (r *run) observe() string {
 // key names the state that a run has reached, by what can still make a
 // difference: the files of the round, what lives in it, where each actor is
 // with what it has in mind, and the list. The file of a start that has ended is
-// never read again, and nor is the temporary file of a close that stopped.
+// never read again, and nor is the temporary file of a close that stopped. A
+// close that is held goes another way once a start took its temporary file.
 func (r *run) key() [32]byte {
 	var b strings.Builder
 	// state/closed and the log have one content each, and the registrations
@@ -854,7 +874,7 @@ func (r *run) key() [32]byte {
 				fmt.Fprintf(&b, ",%t", a.closeTook)
 			}
 		case !a.isStart():
-			fmt.Fprintf(&b, "|%s", a.point)
+			fmt.Fprintf(&b, "|%s,%t", a.point, a.temp != "" && r.w.read("state/"+a.temp) != "(none)")
 		default:
 			fmt.Fprintf(&b, "|%t,%s,%s,%t,%t,%t,%t,%t,%t,%d,%t", a.started, a.point, a.waitsAfter, a.waiting && a.waitedAt == r.progress,
 				a.exclusive, a.stored, a.tookFiles, a.closeTook, a.otherStored, a.takenBy, a.admissions > 0)
@@ -948,9 +968,6 @@ func (f *frontier) finished(reached counts, difference string) {
 	defer f.mu.Unlock()
 	f.busy--
 	f.total.add(reached)
-	if f.total.runs%2000 == 0 {
-		println("DEBUG", f.total.runs, len(f.seen), len(f.stack), time.Now().String()[11:19])
-	}
 	if f.difference == "" {
 		f.difference = difference
 	}

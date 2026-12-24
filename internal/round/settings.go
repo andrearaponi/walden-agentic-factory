@@ -110,6 +110,11 @@ func (f *Folder) fileSettings() map[string]string {
 
 func (f *Folder) workerSettings(lookup func(string) (string, bool), launchID string, forSend bool) TelemetrySettings {
 	active := ReadActiveChoice(f.Dir)
+	// A command that only records reads a file that holds no choice as a round
+	// without one. What may send is asked of the file as it is.
+	if !forSend && active.State == ChoiceStored && active.Parts.empty() {
+		active.State = ChoiceNeverStored
+	}
 	switch active.State {
 	case ChoiceNeverStored:
 		own := f.ownSettings(lookup)
@@ -188,22 +193,29 @@ func (r Records) countedChoice(own Choice, forSend bool) (Choice, string) {
 		choice = own
 	}
 
-	bounds := []*Choice{parts.Limit}
+	lower := func(bounds ...*Choice) {
+		for _, bound := range bounds {
+			if bound != nil {
+				choice = Lesser(choice, *bound)
+			}
+		}
+	}
+	lower(parts.Limit)
 	if parts.Tentative != nil {
-		bounds = append(bounds, &parts.Tentative.Choice)
+		lower(&parts.Tentative.Choice)
 	}
 	if r.LogDoubt && parts.Before != nil {
-		bounds = append(bounds, parts.Before.Confirmed, parts.Before.Limit)
+		on := choice.On
+		lower(parts.Before.Confirmed, parts.Before.Limit)
 		if parts.Before.Confirmed == nil {
+			kept := cause
 			limit := supportedOrOff(own)
-			bounds = append(bounds, &limit)
+			cause = kept
+			lower(&limit)
 		}
-	}
-	for _, bound := range bounds {
-		if bound == nil {
-			continue
+		if on && !choice.On {
+			cause = "nothing that stood before the last start allows it, and that counts because " + logDoubted
 		}
-		choice = Lesser(choice, *bound)
 	}
 	choice = supportedOrOff(choice)
 	return choice, cause

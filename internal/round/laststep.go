@@ -146,8 +146,8 @@ func (s *LastStep) EarlierUnknown() bool { return s.earlier }
 // Take admits the start, makes check 4 on what it reads there, runs the
 // refusals that are left and stores the choice when the file does not hold it.
 // After a nil return the start may create its first process, and it holds the
-// start lock. After an error it holds nothing and has left the stored choice as
-// it was.
+// start lock. After an error it holds nothing. An error that comes after the
+// store can leave the choice of this start in the file, as tentative.
 func (s *LastStep) Take(ctx context.Context) error {
 	if err := s.take(ctx); err != nil {
 		s.Close()
@@ -590,7 +590,7 @@ func (s *LastStep) overtaken(cause string) error {
 	if cause == "" {
 		cause = "a close began while it ran"
 		if s.closedBy() == "" && active.State == ChoiceStored && !active.Parts.holds(s.Choice) {
-			cause = "a later start took its place"
+			cause = "a close or a later start took its place"
 		}
 	}
 	overtaken := &Overtaken{Cause: cause}

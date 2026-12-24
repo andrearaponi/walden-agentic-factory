@@ -51,6 +51,7 @@ type StopOptions struct {
 	Grace        time.Duration                        // <= 0: 5s (added to OTEL_EXPORTER_OTLP_TIMEOUT)
 	KillGrace    time.Duration                        // <= 0: 5s
 	PollInterval time.Duration                        // <= 0: 25ms
+	signal       func(int, syscall.Signal)            // nil: signalPID; set by tests
 }
 
 func formatServePIDOrUnknown(stateDir string) string {
@@ -439,25 +440,41 @@ func Stop(ctx context.Context, factoryDir string, opts StopOptions) (string, err
 	}
 	stateDir := filepath.Join(absDir, "state")
 
-	probeLk, err := tryLockServe(stateDir, false)
-	if errors.Is(err, fs.ErrNotExist) {
-		RemoveServePID(stateDir, 0)
-		return "serve: not running\n", nil
-	}
-	if err == nil {
-		RemoveServePID(stateDir, 0)
-		releaseFlock(probeLk)
-		return "serve: not running\n", nil
-	}
-	if !errors.Is(err, ErrServeAlreadyRunning) {
-		return "", err
+	// A service takes the lock before it publishes its process ID, and a look
+	// holds the lock for a moment. So a lock that is found taken with no ID is
+	// tried and read again, as a start does at a lock that is taken. Only an ID
+	// that was read after the lock was found taken is signalled.
+	pid := 0
+	for look := 1; ; look++ {
+		probeLk, err := tryLockServe(stateDir, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			RemoveServePID(stateDir, 0)
+			return "serve: not running\n", nil
+		}
+		if err == nil {
+			RemoveServePID(stateDir, 0)
+			releaseFlock(probeLk)
+			return "serve: not running\n", nil
+		}
+		if !errors.Is(err, ErrServeAlreadyRunning) {
+			return "", err
+		}
+		if pid = ReadServePID(stateDir); pid > 0 {
+			break
+		}
+		if look == ownLooks {
+			return "", errors.New("factory serve holds state/serve.lock but its pid is unknown")
+		}
+		select {
+		case <-ctx.Done():
+		case <-afterFn(ownLook):
+		}
 	}
 
-	pid := ReadServePID(stateDir)
-	if pid <= 0 {
-		return "", errors.New("factory serve holds state/serve.lock but its pid is unknown")
+	send := opts.signal
+	if send == nil {
+		send = signalPID
 	}
-
 	telOpts := telemetry.Options{
 		LookupEnv: opts.LookupEnv,
 		Now:       nowFn,
@@ -466,10 +483,10 @@ func Stop(ctx context.Context, factoryDir string, opts StopOptions) (string, err
 	cfg := telemetry.NewConfig(absDir, settings, telOpts)
 	termWait := time.Duration(cfg.TimeoutMS)*time.Millisecond + grace
 
-	signalPID(pid, syscall.SIGTERM)
+	send(pid, syscall.SIGTERM)
 	lk, unlocked := waitForServeUnlock(ctx, stateDir, termWait, pollInterval, nowFn, afterFn)
 	if !unlocked {
-		signalPID(pid, syscall.SIGKILL)
+		send(pid, syscall.SIGKILL)
 		lk, unlocked = waitForServeUnlock(ctx, stateDir, killGrace, pollInterval, nowFn, afterFn)
 	}
 	if !unlocked {

@@ -124,7 +124,11 @@ const (
 	RecordDisabledLine = "factory.env OTEL_SDK_DISABLED"
 	RecordActiveChoice = "active choice"
 	RecordChoiceFile   = "state/telemetry-choice/active.json"
+	RecordEventLog     = "board/events.jsonl"
 )
+
+// logDoubted is why what stood before the last start counts too.
+const logDoubted = RecordEventLog + " says that the round is closed, or cannot be read"
 
 // Supported reports whether the operator's records allow a choice now.
 func (r Records) Supported(c Choice) bool {
@@ -217,12 +221,31 @@ func (r Records) excess(c Choice, out *Refusal) {
 		out.add(RecordChoiceFile, "the stored choice cannot be read: "+RecordChoiceFile+": "+r.Active.Cause)
 		return
 	}
-	for _, bound := range r.Active.bounds(r.LogDoubt) {
+	for _, bound := range r.Active.bounds(false) {
 		if c.Widens(bound) {
 			out.add(RecordActiveChoice, "it is more than the active choice of the round, "+bound.Text())
 			return
 		}
 	}
+	// Only what the doubt brings is left: the log is what refuses then.
+	for _, bound := range r.Active.bounds(r.LogDoubt) {
+		if c.Widens(bound) {
+			out.add(RecordEventLog, "it is more than what stood before the last start, "+bound.Text()+
+				", which counts because "+logDoubted)
+			return
+		}
+	}
+}
+
+// AddressUnreadable reports that the address of the collector could not be
+// taken apart, so it is not repeated and no line can name it.
+func (c Choice) AddressUnreadable() bool { return c.Collector == unreadableAddress }
+
+// empty reports that nothing is confirmed, limited or pending, now or before:
+// what a start leaves that took its choice out of a file that held no other.
+func (p StoredParts) empty() bool {
+	return p.Confirmed == nil && p.Limit == nil && p.Tentative == nil &&
+		(p.Before == nil || p.Before.Confirmed == nil && p.Before.Limit == nil)
 }
 
 // bounds returns the stored choices that a send must not widen. With a doubt

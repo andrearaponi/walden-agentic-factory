@@ -111,6 +111,62 @@ func after(pause func()) func(time.Duration) <-chan time.Time {
 	}
 }
 
+// TestLaunchSafetyStopLooksAgain: a lock that is taken with no process ID is
+// looked at five times. It may be let go at any pause, and a service may
+// publish its ID at one. No signal leaves the test.
+func TestLaunchSafetyStopLooksAgain(t *testing.T) {
+	// No process has this number.
+	const published = 1 << 30
+	stop := func(dir string, pause func(), signal func(int, syscall.Signal)) (string, error) {
+		return Stop(context.Background(), dir, StopOptions{After: after(pause), signal: signal,
+			LookupEnv: func(string) (string, bool) { return "", false }})
+	}
+	noSignal := func(pid int, sig syscall.Signal) { t.Errorf("signal %v to %d", sig, pid) }
+
+	for at := 0; at <= 4; at++ {
+		t.Run("let go at pause "+strconv.Itoa(at), func(t *testing.T) {
+			dir := lookRound(t)
+			service := hold(t, filepath.Join(dir, "state", serveLockFile), at)
+			out, err := stop(dir, service.pause, noSignal)
+			if at == 0 {
+				if service.pauses != 4 || err == nil || !strings.Contains(err.Error(), "its pid is unknown") {
+					t.Fatalf("%d pauses, %q, %v", service.pauses, out, err)
+				}
+				return
+			}
+			if service.pauses != at || err != nil || out != "serve: not running\n" {
+				t.Fatalf("%d pauses, %q, %v", service.pauses, out, err)
+			}
+		})
+	}
+
+	for at := 1; at <= 4; at++ {
+		t.Run("published at pause "+strconv.Itoa(at), func(t *testing.T) {
+			dir := lookRound(t)
+			service := hold(t, filepath.Join(dir, "state", serveLockFile), 0)
+			publish := func() {
+				service.pause()
+				if service.pauses == at {
+					path := filepath.Join(dir, "state", servePIDFile)
+					if err := os.WriteFile(path, []byte(strconv.Itoa(published)), 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			var signals []string
+			out, err := stop(dir, publish, func(pid int, sig syscall.Signal) {
+				signals = append(signals, fmt.Sprintf("%v to %d", sig, pid))
+				service.release()
+			})
+			want := fmt.Sprintf("%v to %d", syscall.SIGTERM, published)
+			if service.pauses != at || err != nil || len(signals) != 1 || signals[0] != want ||
+				out != fmt.Sprintf("serve: stopped (pid %d)\n", published) {
+				t.Fatalf("%d pauses, signals %q, %q, %v", service.pauses, signals, out, err)
+			}
+		})
+	}
+}
+
 // TestLaunchSafetyLooks: a lock that is found taken is tried five times before
 // it counts, so a lock that is let go at any of the four pauses counts for
 // nothing.

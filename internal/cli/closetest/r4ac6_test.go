@@ -27,6 +27,7 @@ func TestLaunchSafetyR4AC6(t *testing.T) {
 	t.Run("a launch ID", worker)
 	t.Run("the first close with the line that init wrote, or off", firstClose)
 	t.Run("an endpoint with a user and a password", userAndPassword)
+	t.Run("an address that cannot be read", unreadableAddress)
 	t.Run("a lost choice", lostChoice)
 	t.Run("no yes", noYes)
 	t.Run("the costs that the export would miss", costs)
@@ -346,6 +347,26 @@ func lostChoice(t *testing.T) {
 
 // What made 0.10.0 send, a collector and full recorded, sends nothing without
 // the yes, and neither does a yes that was taken back.
+// An address that cannot be taken apart is in no line that would count: close
+// asks for no yes, names no command and does not repeat it. A choice that the
+// records allow by themselves is still offered first.
+func unreadableAddress(t *testing.T) {
+	s := newScene(t)
+	s.lines(capture(round.CaptureFull))
+	shell := []string{"OTEL_EXPORTER_OTLP_ENDPOINT=someone:a-password@collector"}
+	closed, _ := s.closes(shell, heldBack)
+	if !strings.Contains(closed.ErrOut, "address that this close was given cannot be read") {
+		t.Fatalf("close says %q", closed.ErrOut)
+	}
+	s.records(s.A.URL, round.CaptureFull)
+	again, _ := s.closes(shell, offered)
+	for _, text := range []string{closed.Out, closed.ErrOut, again.Out, again.ErrOut} {
+		if strings.Contains(text, "a-password") || strings.Contains(text, "someone") {
+			t.Fatalf("close repeats the user of the endpoint: %q", text)
+		}
+	}
+}
+
 func noYes(t *testing.T) {
 	s := newScene(t)
 	s.lines(endpoint(s.A.URL), capture(round.CaptureFull))

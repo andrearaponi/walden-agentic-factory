@@ -33,6 +33,13 @@ func exportWarning(dir string, records round.Records, c round.Choice, refusal er
 			": " + typed(lookup, setting)
 	}
 
+	// An address that cannot be read is in no line that would count: nothing is
+	// asked for, and no command is named.
+	if c.AddressUnreadable() {
+		return warning + "The collector's address that this close was given cannot be read, " +
+			"so no Telemetry line and no line of factory.env can name it"
+	}
+
 	// 2. A yes or a line is missing or in conflict, and writing it is enough.
 	fixed, lines := records, maps.Clone(records.Recorded)
 	// The rule reads the lines of the records it is asked about.
