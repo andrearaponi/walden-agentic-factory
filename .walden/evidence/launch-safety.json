@@ -504,6 +504,83 @@
       ],
       "result": "passed",
       "verified_at": "2026-12-24T04:41:35Z"
+    },
+    "8": {
+      "task_fingerprint": "sha256:71efebe7ef0326ef7bac34b248d09a8491740df668a58e5a3b487ac87d097ee5",
+      "task_fingerprint_scheme": "walden/task-definition/v2",
+      "execution": {
+        "origin": "complete",
+        "policy": "completion-post-state/v1",
+        "assertion_result": "passed",
+        "integrity": "post-state",
+        "after_code_identity": "sha256:03b65d5ea80125cb82e2a6bfc0940cbb9d8859306b612a817332c102e1cc8e07"
+      },
+      "requirements_fingerprint": "sha256:e91de46f637622845e20fabd96b4daf07cd38ea6e969996dfea918600ef3b5df",
+      "design_fingerprint": "sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465",
+      "tasks_fingerprint": "sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878",
+      "code_identity": "sha256:03b65d5ea80125cb82e2a6bfc0940cbb9d8859306b612a817332c102e1cc8e07",
+      "tree": {
+        "commit": "e9fc72d91dc7d93ebbcf8c2d190558cfede983b4"
+      },
+      "statements": {
+        "scheme": "walden/statement-block/v1",
+        "fingerprints": {
+          "C5": "sha256:a5d0dea0b6ac4cf7092629e2fe296333e987f514fecdd8cfa3878d097d5868d4",
+          "NFR1": "sha256:e073080a442632af347c8ffaad2fb474cbfb266e7fe1fde94b9530ed103a0930",
+          "NFR2": "sha256:d1c0c970c1183f12a810b0a9814341ae12da0d87b1ddef7e6e0ad428e24ff6e5",
+          "R2.AC5": "sha256:4dd4c5c97e7693c69356602b28a754e9fbefbd50942505351b55ccdb4c9fb6de",
+          "R3.AC10": "sha256:04a598590510baf394e3aef6c5574efaa97f31f42f36ca203ce7dbb2c934b282",
+          "R3.AC13": "sha256:d2246c514039485572809b4f4d9279502015da7791374062d3eef1bb8bf8d54a",
+          "R4.AC6": "sha256:ffc5d65352874f011db34519f15be36e46b6e8d11605ca2d3bcdf9615ec3e049"
+        }
+      },
+      "profile": {
+        "platform": "darwin/arm64",
+        "walden": "v0.21.0"
+      },
+      "steps": [
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -timeout 240s -run '^TestLaunchSafety(R2AC5|R3AC13|R4AC6)$' ./internal/cli/... | awk '{print} /^--- PASS: TestLaunchSafety(R2AC5|R3AC13|R4AC6) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==3 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:9c0142469ff5027fc85cf4f8e1f3cd87b946a706f4e01952e6d928f50f915749",
+          "duration_ms": 14823
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -p 1 -timeout 480s -run '^TestLaunchSafetyStates(Low|High|Second)$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafetyStates(Low|High|Second) /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==3 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:90270b74aacd6628f438ca82f63db95034c1a75762b4d2f44da37a8d0d035bf1",
+          "duration_ms": 34424
+        },
+        {
+          "command": [
+            "bash",
+            "-o",
+            "pipefail",
+            "-c",
+            "go test -v -count=1 -timeout 240s -run '^TestLaunchSafetyStatesCopy$' ./internal/closing/... | awk '{print} /^--- PASS: TestLaunchSafetyStatesCopy /{if(!seen[$3]++)n++} /--- SKIP/{s++} END{exit !(n==1 \u0026\u0026 !s)}'"
+          ],
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "output_digest": "sha256:2016680a9aed3eead8a6c339a689e802b88fe8618606d0b93fbd750de2969846",
+          "duration_ms": 1695
+        }
+      ],
+      "result": "passed",
+      "verified_at": "2026-12-24T06:08:34Z"
     }
   }
 }

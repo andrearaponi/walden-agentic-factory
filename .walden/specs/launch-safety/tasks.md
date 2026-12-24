@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-24T04:41:35Z
+last_modified: 2026-12-24T06:08:34Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -234,7 +234,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 10m
       covers: ["R4.AC2", "R4.AC3", "R4.AC8"]
 
-- [ ] 8. Give `close` the answer of the command, and hold every way to send
+- [x] 8. Give `close` the answer of the command, and hold every way to send
   - Requirements: `R2.AC5`, `R3.AC10`, `R3.AC13`, `R4.AC6`, `NFR1`, `NFR2`, `C5`
   - Design: Close, The states around the close, Testability Matrix (G7, G8)
   - `closeTelemetry` asks `SendSettings` for the sender that it is about to run, and prints one of the three warnings.
