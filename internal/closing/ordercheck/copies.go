@@ -79,7 +79,7 @@ var copyChoice = []mutant{
 		{lastStepFile, " || active.Parts.Tentative.File != s.ownName {", " {"},
 	}},
 	{name: "the content from the first reading", part: events, want: eitherWay, edits: []edit{
-		{lastStepFile, "	earlier   bool\n}", "	earlier   bool\n	first     *StoredParts\n}"},
+		{lastStepFile, "	earlier   bool\n", "	earlier   bool\n	first     *StoredParts\n"},
 		{lastStepFile,
 			"		if active := ReadActiveChoice(s.folder.RealDir); active.State == ChoiceStored && active.Parts.holds(s.Choice) {",
 			"		look := ReadActiveChoice(s.folder.RealDir)\n		if s.first == nil {\n			parts := look.Parts\n			s.first = &parts\n		}\n		if look.State == ChoiceStored && look.Parts.holds(s.Choice) {"},

@@ -4,10 +4,12 @@ package cli
 // nothing and touches no file.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	roundpkg "github.com/andrearaponi/walden-agentic-factory/internal/round"
@@ -15,12 +17,16 @@ import (
 
 type startGate struct {
 	factory string
+	now     func() time.Time
+	after   func(time.Duration) <-chan time.Time
 	// The choice and the records that supported read, for Report.
 	start   roundpkg.StartSettings
 	records roundpkg.Records
 }
 
-func newStartGate(c *Context) *startGate { return &startGate{factory: c.Factory} }
+func newStartGate(c *Context) *startGate {
+	return &startGate{factory: c.Factory, now: c.Env.Now, after: c.Env.After}
+}
 
 // Open refuses a closed round and names what says that it is closed.
 func (g *startGate) Open() error {
@@ -37,14 +43,25 @@ func (g *startGate) Open() error {
 	return nil
 }
 
-// Admit refuses a live start by a worker, and then a choice that is not
-// supported.
-func (g *startGate) Admit(caller herdr.Caller, preview bool) error {
+// Admit refuses a live start by a worker, then a choice that is not supported,
+// and then, for a live start, one that does not agree with the round.
+func (g *startGate) Admit(ctx context.Context, caller herdr.Caller, preview bool, present func(context.Context) ([]string, error)) error {
 	if !preview && caller.Name != "" {
 		return fmt.Errorf("only the assistant starts workers, and you are %s", caller.Name)
 	}
-	return g.supported()
+	if err := g.supported(); err != nil || preview {
+		return err
+	}
+	folder, err := roundpkg.Open(g.factory)
+	if err != nil {
+		return err
+	}
+	look := &roundpkg.LastStep{Folder: folder, Choice: g.start.Choice, Now: g.now, After: g.after, Live: present}
+	return look.Look(ctx)
 }
+
+// Choice is the choice that supported has permitted.
+func (g *startGate) Choice() roundpkg.Choice { return g.start.Choice }
 
 // supported refuses a choice that the records of the operator do not allow. A
 // choice that is off is never refused.

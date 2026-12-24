@@ -44,9 +44,13 @@ type batch struct {
 	plans   []launchPlan
 	edit    []string
 	caller  herdr.Caller // who selected this Core, when connect checked it
+	start   startStep
 }
 
 func (b *batch) close() {
+	if b.start.step != nil {
+		b.start.step.Close()
+	}
 	if b.session != nil {
 		b.session.Close()
 	}
@@ -216,11 +220,11 @@ func (b *batch) checkNames() error {
 }
 
 // admit runs the checks of the gate that need the caller.
-func (b *batch) admit(dry bool) error {
+func (b *batch) admit(ctx context.Context, dry bool) error {
 	if b.opts.Gate == nil {
 		return nil
 	}
-	return b.opts.Gate.Admit(b.caller, dry)
+	return b.opts.Gate.Admit(ctx, b.caller, dry, b.present)
 }
 
 func preflight(ctx context.Context, o Options, name, like string, dry bool) (*batch, error) {
@@ -238,7 +242,7 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		return nil, err
 	}
 	if dry && !herdr.InTerminal() {
-		if err = b.admit(dry); err != nil {
+		if err = b.admit(ctx, dry); err != nil {
 			b.close()
 			return nil, err
 		}
@@ -249,7 +253,7 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		methods = []string{"terminal.list"}
 	}
 	if err = b.connect(ctx, methods, true); err == nil {
-		err = b.admit(dry)
+		err = b.admit(ctx, dry)
 	}
 	if err == nil {
 		err = b.checkNames()

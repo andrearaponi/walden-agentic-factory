@@ -12,6 +12,7 @@ import (
 func startOptions(c *Context) agents.Options {
 	o := agentsOptions(c)
 	o.Gate = newStartGate(c)
+	o.StartHook = c.Env.StartHook
 	return o
 }
 

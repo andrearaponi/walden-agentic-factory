@@ -76,6 +76,10 @@ type LastStep struct {
 	// Service is true for serve and serve --detach. They need state/serve.lock
 	// and create no state/.
 	Service bool
+	// Ungated is a start without the gate of its command. It goes on in a
+	// closed round, where it never succeeds, and refuses any other choice than
+	// the one of the round.
+	Ungated bool
 
 	Now   func() time.Time                     // nil: time.Now
 	After func(time.Duration) <-chan time.Time // nil: time.After
@@ -102,6 +106,7 @@ type LastStep struct {
 	published bool
 	serving   bool
 	earlier   bool
+	closed    bool // the round was closed when an ungated start was admitted
 }
 
 // Overtaken is a start that cannot succeed any more.
@@ -148,6 +153,16 @@ func (s *LastStep) Take(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// Look is check 4 as the gate of a command makes it: on what is there now, with
+// no lock and no file of its own. It lets a start refuse before it does
+// anything; Take makes the check again under the start lock.
+func (s *LastStep) Look(ctx context.Context) error {
+	s.folder = *s.Folder.withRealDir()
+	s.state = filepath.Join(s.folder.RealDir, "state")
+	_, err := s.judge(ctx)
+	return err
 }
 
 // errNotHeld sends a start that has the shared lock to the exclusive one.
@@ -249,23 +264,19 @@ func (s *LastStep) lastStep(ctx context.Context) error {
 		return s.cannotSave("state", err)
 	}
 	if cause := s.closedBy(); cause != "" {
-		return errors.New("the round is closed: " + cause)
+		if !s.Ungated {
+			return errors.New("the round is closed: " + cause)
+		}
+		s.closed = true
 	}
 	s.hook(PointAdmitted)
 
 	// 3. Check 4, on what is there now.
-	active, content := readActiveChoice(s.folder.RealDir)
-	if active.State == ChoiceUnreadable {
-		return unreadableChoice(active)
-	}
-	register, err := s.folder.Terminals()
+	seen, err := s.judge(ctx)
 	if err != nil {
-		return fmt.Errorf("the registrations cannot be read: %w", err)
-	}
-	service := s.lookForService(ctx)
-	if err := s.check(ctx, active.Parts, register, service); err != nil {
 		return err
 	}
+	active, content, register, service := seen.active, seen.content, seen.register, seen.service
 
 	// 4. The refusals that are left.
 	if s.Refusals != nil {
@@ -336,6 +347,30 @@ func (s *LastStep) lastStep(ctx context.Context) error {
 	s.stored = true
 	s.hook(PointStored)
 	return nil
+}
+
+// roundSeen is what one reading of the round finds.
+type roundSeen struct {
+	active   Active
+	content  []byte // of the stored choice
+	register *Register
+	service  serviceSeen
+}
+
+// judge reads the stored choice, the registrations and the service, and makes
+// check 4 on them.
+func (s *LastStep) judge(ctx context.Context) (roundSeen, error) {
+	var seen roundSeen
+	seen.active, seen.content = readActiveChoice(s.folder.RealDir)
+	if seen.active.State == ChoiceUnreadable {
+		return seen, unreadableChoice(seen.active)
+	}
+	var err error
+	if seen.register, err = s.folder.Terminals(); err != nil {
+		return seen, fmt.Errorf("the registrations cannot be read: %w", err)
+	}
+	seen.service = s.lookForService(ctx)
+	return seen, s.check(ctx, seen.active.Parts, seen.register, seen.service)
 }
 
 // afterSuccess returns the content of the stored choice after the success of a
@@ -413,6 +448,8 @@ func (s *LastStep) check(ctx context.Context, parts StoredParts, register *Regis
 		}
 	} else if judged.Same(s.Choice) {
 		return nil
+	} else if s.Ungated {
+		return fmt.Errorf("the active choice of the round is %s, and this start has %s: use the active choice", judged.Text(), s.Choice.Text())
 	}
 
 	var live []string
@@ -447,6 +484,9 @@ func (s *LastStep) check(ctx context.Context, parts StoredParts, register *Regis
 func (s *LastStep) Succeed() error {
 	if s.published {
 		return nil
+	}
+	if s.closed {
+		return s.overtaken("the round was closed when it started")
 	}
 	if cause := s.closedBy(); cause != "" {
 		if cause == closedByFile {
