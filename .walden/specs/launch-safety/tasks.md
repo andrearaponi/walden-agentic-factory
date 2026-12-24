@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-23T22:08:58Z
-last_modified: 2026-12-24T06:08:34Z
+last_modified: 2026-12-24T06:28:35Z
 approved_fingerprint: sha256:fd63549e382e5847d4d503316b9d388831ccf86006039140a066eac8f25c9878
 source_design_approved_at: 2026-12-23T20:52:53Z
 source_design_fingerprint: sha256:e5e5224ba7f751610590aaac305e35df8e1f205a24f869a98d5857ccf3d87465
@@ -256,7 +256,7 @@ The approved design holds the rule, the last step, the order between a start and
       timeout: 5m
       covers: ["R4.AC6"]
 
-- [ ] 9. Say it in the documents, and drive one round from the interview's answer to its close
+- [x] 9. Say it in the documents, and drive one round from the interview's answer to its close
   - Requirements: `R5.AC1`, `R5.AC2`, `R3.AC10`, `R4.AC3`, `R4.AC6`, `NFR2`, `C4`
   - Design: Documents and templates, Requirement Coverage
   - The files of Documents and templates, the recipes of the verify skill of this repository that start telemetry, and `CHANGELOG.md`. The rule never to restart a closed round stays word for word where it stands.
