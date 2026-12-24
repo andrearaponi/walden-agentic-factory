@@ -2,11 +2,14 @@ package telemetrytest
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -65,6 +68,57 @@ func BuildPackage(t testing.TB, pkg string) *Program {
 	return built
 }
 
+// BuildCopy builds a package as BuildPackage does, from a copy of the source in
+// which the files of replace, by their path from the root of the repository,
+// have the content that is given. RemoveProgram removes it too.
+func BuildCopy(t testing.TB, pkg string, replace map[string]string) *Program {
+	t.Helper()
+	root, err := moduleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files := map[string]string{}
+	for name, content := range replace {
+		mutated := filepath.Join(dir, strings.ReplaceAll(name, "/", "-"))
+		if err := os.WriteFile(mutated, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files[filepath.Join(root, name)] = mutated
+	}
+	overlay, err := json.Marshal(map[string]any{"Replace": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlayFile := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlayFile, overlay, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	built, programDir, err := build(pkg, "-overlay", overlayFile)
+	others.Lock()
+	defer others.Unlock()
+	others.dirs = append(others.dirs, programDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return built
+}
+
+// Adopt returns the program that another test process has just built, by its
+// path and the SHA-256 that Sum gave there.
+func Adopt(path, sum string) (*Program, error) {
+	raw, err := hex.DecodeString(sum)
+	if err != nil || len(raw) != sha256.Size {
+		return nil, fmt.Errorf("%q is not a SHA-256", sum)
+	}
+	p := &Program{Path: path}
+	copy(p.sum[:], raw)
+	return p, p.Check(path)
+}
+
+// Sum is the SHA-256 of the build.
+func (p *Program) Sum() string { return hex.EncodeToString(p.sum[:]) }
+
 // RemoveProgram removes what BuildProgram and BuildPackage built.
 func RemoveProgram() {
 	others.Lock()
@@ -76,26 +130,33 @@ func RemoveProgram() {
 	}
 }
 
-func build(pkg string) (*Program, string, error) {
+func moduleRoot() (string, error) {
 	root, err := os.Getwd()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	for {
 		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
-			break
+			return root, nil
 		}
 		if filepath.Dir(root) == root {
-			return nil, "", errors.New("no go.mod above the folder of the test")
+			return "", errors.New("no go.mod above the folder of the test")
 		}
 		root = filepath.Dir(root)
+	}
+}
+
+func build(pkg string, flags ...string) (*Program, string, error) {
+	root, err := moduleRoot()
+	if err != nil {
+		return nil, "", err
 	}
 	dir, err := os.MkdirTemp("", "factory-program-")
 	if err != nil {
 		return nil, "", err
 	}
 	path := filepath.Join(dir, "factory")
-	cmd := exec.Command("go", "build", "-o", path, pkg)
+	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", path, pkg)...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=readonly", "GOWORK=off", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
