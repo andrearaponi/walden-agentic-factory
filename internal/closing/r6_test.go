@@ -207,6 +207,7 @@ func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 		t.Setenv("OTEL_SDK_DISABLED", "")
 		installStandinTelemetry(t, fErr.dir, "exit 0\n")
+		telemetrytest.Yes(t, fErr.dir, "http://127.0.0.1:4318", "metadata")
 		writeTestFile(t, filepath.Join(fErr.dir, "state", "telemetry"), "blocking regular file\n")
 		var gotOut, gotErr bytes.Buffer
 		if _, err := Run(context.Background(), fErr.dir, fErr.defaultOpts(&gotOut, &gotErr)); err != nil {
