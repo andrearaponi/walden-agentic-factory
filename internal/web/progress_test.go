@@ -538,6 +538,12 @@ func TestProgressR1AC2(t *testing.T) {
 	r.assign("PAU", "wf-impl", "implementation")
 	r.put("wf-impl", "step.paused", "PAU", map[string]any{"step": "implementation"}, "")
 	r.ask(40, "QUE", "operator", true, "Which one?")
+	// A question that blocks nothing, and a clean review with no request.
+	r.add("NBQ", "")
+	r.ask(41, "NBQ", "operator", false, "No need to wait?")
+	r.add("CLN", "")
+	r.step("CLN", "implementation", 1)
+	r.codeReview("CLN", nil)
 
 	// Tasks approved, design closed and implementation closed.
 	r.assign("TSK", "wf-rev", "round0", "tasks")
@@ -559,6 +565,7 @@ func TestProgressR1AC2(t *testing.T) {
 		"REP": "reported ✓", "OPN": "open", "BLK": "blocked", "PAU": "paused", "QUE": "question open",
 		"NOT": "not started", "TSK": "next step not given", "DSG": "next step not given",
 		"IMP": "next step not given", "BACK": "next step not given",
+		"NBQ": "not started", "CLN": "next step not given",
 	} {
 		wantState(t, rows, id, state)
 	}
@@ -643,6 +650,16 @@ func TestProgressR1AC3(t *testing.T) {
 	r.step("Z", "implementation", 1)
 	r.now = r.clock.Add(5 * time.Minute) // clock-bound
 	wantMore(t, itemRows(t, r.page()), "Z", "code not reviewed", "last result: implementation closed 5 min ago", "can move it on: orchestrator")
+
+	// A step that was replaced after a clean review was not closed, and is not
+	// named.
+	r = newProgressRound(t)
+	r.add("A", "")
+	r.codeReview("A", nil)
+	r.assign("A", "wf-impl", "design")
+	r.wait(5)
+	r.assign("A", "wf-impl", "fixes")
+	want("last code review: no blocker and no major open ✓")
 }
 
 func TestProgressR1AC4(t *testing.T) {
@@ -1098,8 +1115,10 @@ func TestProgressR2AC2(t *testing.T) {
 	}
 	change := func(edit func(*herdr.Terminal)) func(*progressRound) {
 		return func(r *progressRound) {
-			r.report("wf-spec", "working")
-			r.change("wf-spec", edit)
+			r.change("wf-spec", func(x *herdr.Terminal) {
+				x.Status = "working"
+				edit(x)
+			})
 		}
 	}
 	for _, c := range []struct {
@@ -1204,8 +1223,7 @@ func TestProgressR2AC3(t *testing.T) {
 
 	// A kept worker that Core reports working is one whose state is not known.
 	r = newProgressRound(t)
-	r.report("wf-impl", "working")
-	r.change("wf-impl", func(x *herdr.Terminal) { x.Keep = true })
+	r.change("wf-impl", func(x *herdr.Terminal) { x.Status, x.Keep = "working", true })
 	wantFact(t, r.page(), "Working now", "the state of 1 agent is unknown")
 
 	r.noCore()
@@ -1327,6 +1345,21 @@ func TestProgressR2AC4(t *testing.T) {
 	linked["root"] = link + "\n"
 	r.lock("second", linked)
 	want("a command holds heavy for an unknown time: " + there + "; a command holds second for 7 min: " + there)
+
+	// The item is the first one with that worktree that is not dropped.
+	r = newProgressRound(t)
+	for _, id := range []string{"first", "second"} {
+		r.put("wf-orch", "item.added", id, map[string]any{"title": "Item " + id, "kind": "maintenance",
+			"source": "plan", "worktrees": []any{map[string]any{"repo": "app", "path": "wt/app/shared",
+				"branch": "fs/shared", "base": "origin/main"}}}, "")
+	}
+	r.drop("first")
+	shared := r.at("wt", "app", "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.lock("heavy", r.held(pid, 0, 44, shared))
+	wantFact(t, r.page(), "Background", "a command holds heavy for 44 min, in the worktree of second: "+there)
 }
 
 func TestProgressR2AC5(t *testing.T) {
@@ -1414,6 +1447,10 @@ func TestProgressR2AC5(t *testing.T) {
 			r.put("assistant", "round.hold", "", nil, "SECRET-PAUSE")
 		}},
 		{"closed", "nobody is named: the round is closed", func(r *progressRound) {
+			r.write(r.at("state", "closed"), "closed\n")
+		}},
+		{"held and closed", "nobody is named: the round is closed", func(r *progressRound) {
+			r.hold()
 			r.write(r.at("state", "closed"), "closed\n")
 		}},
 	} {
@@ -1584,6 +1621,15 @@ func TestProgressR3AC7(t *testing.T) {
 	if got, there := facts(r.page())["In the way"]; there {
 		t.Errorf("closed: %q", got)
 	}
+
+	// With an item left, the closed steps of the round are not said.
+	r = newProgressRound(t)
+	for _, step := range []string{"integration", "test", "verify"} {
+		r.step("", step, 5)
+	}
+	r.add("late", "")
+	r.assign("late", "wf-impl", "implementation")
+	wantFact(t, r.page(), "In the way", nothing)
 }
 
 // The tests of the times, the estimates and the details.
@@ -1655,7 +1701,7 @@ func TestProgressR3AC1(t *testing.T) {
 	r.assign("a", "wf-impl", "implementation")
 	r.wait(15)
 	r.resume()
-	check(r, 60, "a: implementation, open", "1 h, of which 30 min recorded wait")
+	check(r, 60, "a: implementation, open", "1 h 0 min, of which 30 min recorded wait")
 
 	// A step of the round stands with its holder and the state from Core.
 	r = newProgressRound(t)
@@ -1673,6 +1719,15 @@ func TestProgressR3AC1(t *testing.T) {
 	r.add("a", "")
 	r.assign("a", "wf-spec", "design")
 	check(r, 25, "a: design, open", "25 min")
+	// Hours from 60 minutes, with their minutes, and days from 24 hours.
+	for _, edge := range []struct {
+		after int
+		want  string
+	}{
+		{59, "59 min"}, {60, "1 h 0 min"}, {1439, "23 h 59 min"}, {1440, "1 d 0 h"}, {1565, "1 d 2 h"},
+	} {
+		check(r, edge.after, "a: design, open", edge.want)
+	}
 }
 
 // closedDesigns closes a design of so many net minutes, each on its own item.
@@ -1785,7 +1840,36 @@ func TestProgressR3AC2(t *testing.T) {
 	}
 	r.assign("", "wf-orch", "integration")
 	after(r, 10)
-	left(r, "round: integration, open", "about 1 h 20 min left, 1 h to 3 h (estimate from 3)")
+	left(r, "round: integration, open", "about 1 h 20 min left, 1 h 0 min to 3 h 0 min (estimate from 3)")
+
+	// The range of an estimate has the same form, above a day too.
+	r = newProgressRound(t)
+	for _, m := range []int{1510, 1570, 3010} {
+		r.assign("", "wf-orch", "integration")
+		r.wait(m)
+		r.done("", "integration")
+	}
+	r.assign("", "wf-orch", "integration")
+	after(r, 10)
+	left(r, "round: integration, open", "about 1 d 2 h left, 1 d 1 h to 2 d 2 h (estimate from 3)")
+
+	// A closed one that waited counts with its net time.
+	r = newProgressRound(t)
+	for i, net := range []int{20, 30, 40} {
+		id := fmt.Sprintf("d%d", i)
+		r.add(id, "")
+		r.assign(id, "wf-impl", "design")
+		r.wait(5)
+		r.hold()
+		r.wait(60)
+		r.resume()
+		r.wait(net - 5)
+		r.done(id, "design")
+	}
+	r.add("open", "")
+	r.assign("open", "wf-spec", "design")
+	after(r, 10)
+	left(r, step, "about 20 min left, 10 to 30 (estimate from 3)")
 }
 
 func TestProgressR3AC3(t *testing.T) {
@@ -1804,6 +1888,13 @@ func TestProgressR3AC3(t *testing.T) {
 		{"two of 12 still longer", func(r *progressRound) {
 			closedDesigns(r, "d", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 60, 70)
 		}, 40, "no estimate: only 2 of 12 earlier ones took longer than this"},
+		{"one replaced", func(r *progressRound) {
+			closedDesigns(r, "d", 30, 40)
+			r.add("x", "")
+			r.assign("x", "wf-impl", "design")
+			r.wait(50)
+			r.assign("x", "wf-impl", "tasks")
+		}, 10, "no estimate: too few earlier ones, 2 closed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newProgressRound(t)
@@ -1989,6 +2080,45 @@ func TestProgressR3AC6(t *testing.T) {
 	if sum := sha256.Sum256([]byte(Script)); hex.EncodeToString(sum[:]) != scriptOfToday {
 		t.Errorf("the script of the page changed: %x", sum)
 	}
+
+	// The sums of a detail: of each kind of step, what it reads being part of
+	// the kind, with the exact times added first and the replaced activities
+	// among them.
+	summed := func(r *progressRound, id string, lines ...string) {
+		t.Helper()
+		r.now = r.clock
+		found, _ := detailsOf(t, r.page())
+		for _, line := range lines {
+			if !slices.Contains(found[id], line) {
+				t.Errorf("the detail %s: %q, want %q", id, found[id], line)
+			}
+		}
+	}
+	r = newProgressRound(t)
+	r.add("a", "")
+	for _, on := range []string{"requirements", "design"} {
+		r.assign("a", "wf-rev", "round0", on)
+		r.wait(20)
+		r.review("a", 0, on, nil)
+	}
+	summed(r, "f0-item-0", "round0 of requirements: 1 time, 20 min", "round0 of design: 1 time, 20 min")
+
+	r = newProgressRound(t)
+	r.add("a", "")
+	for range 2 {
+		r.assign("a", "wf-impl", "design")
+		r.clock = r.clock.Add(100 * time.Second)
+		r.done("a", "design")
+	}
+	summed(r, "f0-item-0", "design: 2 times, 3 min")
+
+	r = newProgressRound(t)
+	r.add("a", "")
+	r.assign("a", "wf-impl", "design")
+	r.wait(50)
+	r.assign("a", "wf-impl", "tasks")
+	r.wait(10)
+	summed(r, "f0-item-0", "design: 1 time, 50 min", "tasks: 1 time, 10 min so far, one still open")
 }
 
 // The tests of the estimate of the project.
@@ -2210,6 +2340,16 @@ func TestProgressR3AC5(t *testing.T) {
 		}
 		check(r, r.readAt(24, 22, 0), "the round is delivered")
 	}
+
+	// One item delivered and one not started is no delivered round.
+	r = newProgressRound(t)
+	r.add("gone", "")
+	r.merge("gone", "app")
+	r.deliver()
+	r.add("later", "")
+	page := r.page()
+	wantFact(t, page, "Project", "the total cannot be estimated: there is no estimate note")
+	wantFact(t, page, "In the way", "later has not started")
 }
 
 // The tests of what Progress may not do, show or hide.
@@ -2322,6 +2462,11 @@ func TestProgressR4AC1(t *testing.T) {
 	}
 	if got := times["seen: design, open"]; got.elapsed != "10 min" || !strings.HasPrefix(got.left, "about ") {
 		t.Errorf("next to it: %+v", got)
+	}
+	// The sum of an activity whose time cannot be read is unknown.
+	found, _ := detailsOf(t, page)
+	if got := found["f0-item-4"]; !slices.Contains(got, "design: 1 time, time unknown so far, one still open") {
+		t.Errorf("the detail of lost: %q", got)
 	}
 }
 

@@ -65,9 +65,9 @@ func elapsedWords(s status.OpenStep) string {
 	case !s.Timed:
 		return "unknown"
 	case s.Wait > 0:
-		return spanWords(s.Elapsed) + ", of which " + spanWords(s.Wait) + " recorded wait"
+		return status.AgeWords(s.Elapsed) + ", of which " + status.AgeWords(s.Wait) + " recorded wait"
 	}
-	return spanWords(s.Elapsed)
+	return status.AgeWords(s.Elapsed)
 }
 
 // leftWords is the estimate with its whole range and the number of cases, or
@@ -90,11 +90,11 @@ func leftWords(s status.OpenStep) string {
 	case status.LeftFewLonger:
 		return fmt.Sprintf("no estimate: only %d of %d earlier ones took longer than this", l.Longer, l.Closed)
 	}
-	low, high := spanWords(l.Low), spanWords(l.High)
+	low, high := status.AgeWords(l.Low), status.AgeWords(l.High)
 	if l.High < 60 {
 		low, high = strconv.Itoa(l.Low), strconv.Itoa(l.High)
 	}
-	return fmt.Sprintf("about %s left, %s to %s (estimate from %d)", spanWords(l.Mid), low, high, l.Longer)
+	return fmt.Sprintf("about %s left, %s to %s (estimate from %d)", status.AgeWords(l.Mid), low, high, l.Longer)
 }
 
 // sumLines is one line for each kind of step, with its number, elapsed time and
@@ -109,9 +109,9 @@ func sumLines(sums []status.KindSum) []string {
 		}
 		took := "time unknown"
 		if s.Timed {
-			took = spanWords(s.Elapsed)
+			took = status.AgeWords(s.Elapsed)
 			if s.Wait > 0 {
-				took += ", of which " + spanWords(s.Wait) + " of recorded wait"
+				took += ", of which " + status.AgeWords(s.Wait) + " of recorded wait"
 			}
 		}
 		if s.Open {
@@ -240,7 +240,7 @@ func commandWords(p *status.Progress) string {
 	for i, c := range p.Commands {
 		age := "an unknown time"
 		if c.Aged {
-			age = spanWords(c.Minutes)
+			age = status.AgeWords(c.Minutes)
 		}
 		words := fmt.Sprintf("a command holds %s for %s", c.Resource, age)
 		if c.Item != "" {
@@ -294,18 +294,6 @@ func projectWords(p *status.Progress) string {
 		words += ". The round is paused"
 	}
 	return words
-}
-
-// spanWords is a number of minutes as hours and minutes.
-func spanWords(minutes int) string {
-	switch hours, rest := minutes/60, minutes%60; {
-	case hours == 0:
-		return fmt.Sprintf("%d min", rest)
-	case rest == 0:
-		return fmt.Sprintf("%d h", hours)
-	default:
-		return fmt.Sprintf("%d h %d min", hours, rest)
-	}
 }
 
 func obstacleWords(p *status.Progress) string {

@@ -532,7 +532,7 @@ func commands(held []command, now time.Time) []Command {
 	for _, c := range held {
 		shown := Command{Resource: c.resource, Item: c.item, Process: c.process}
 		if !c.since.IsZero() {
-			shown.Aged, shown.Minutes = true, ageAt(c.since.Format(time.RFC3339), now).Minutes
+			shown.Aged, shown.Minutes = true, minutesSince(c.since, now).Minutes
 		}
 		out = append(out, shown)
 	}
