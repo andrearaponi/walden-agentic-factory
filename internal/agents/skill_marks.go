@@ -274,13 +274,23 @@ func piFinds(p string, agents bool) (files []string) {
 				continue
 			}
 			full := filepath.Join(dir, e.Name())
+			// An entry that may not be inspected is not read. Its type in the
+			// listing says enough to keep it, to be "not checked".
+			kind := e.Type()
 			info, err := os.Stat(full)
+			if err == nil {
+				kind = info.Mode().Type()
+			} else if !errors.Is(err, fs.ErrPermission) {
+				continue
+			}
+			link := kind&fs.ModeSymlink != 0 // one that could not be followed
+			lone := top != agents && strings.HasSuffix(e.Name(), ".md")
+			own := err != nil && e.Name() == "SKILL.md" // ownSkill could not take it
 			switch {
-			case err != nil:
-			case info.IsDir():
-				walk(full, false)
-			case top != agents && info.Mode().IsRegular() && strings.HasSuffix(e.Name(), ".md"):
+			case (lone || own) && (kind.IsRegular() || link):
 				files = append(files, full)
+			case kind.IsDir() || link:
+				walk(full, false)
 			}
 		}
 	}
