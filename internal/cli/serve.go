@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -134,6 +135,12 @@ func runServe(c *Context) error {
 			_, _ = fmt.Fprint(c.Env.Stdout, out)
 		}
 		return nil
+	}
+
+	// A round without state/ is refused first, by the name of what is missing,
+	// and nothing is written.
+	if info, err := os.Stat(filepath.Join(c.Factory, "state")); err != nil || !info.IsDir() {
+		return Refuse("factory serve: %s has no folder state/", c.Factory)
 	}
 
 	gate := newStartGate(c)

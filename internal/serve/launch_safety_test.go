@@ -1,8 +1,10 @@
 package serve
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -13,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
 )
 
 // Nothing listens here and nothing in these tests sends.
@@ -319,5 +323,119 @@ func TestLaunchSafetyDaemonLookCopy(t *testing.T) {
 		!strings.Contains(string(output), "--- FAIL: TestLaunchSafetyDaemonLook/a_service_gets_ready_during_the_look") ||
 		strings.Contains(string(output), "--- FAIL: TestLaunchSafetyDaemonLook/a_daemon_and_no_service") {
 		t.Fatalf("the copy was not caught: %v\n%s", err, output)
+	}
+}
+
+// TestLaunchSafetyForegroundExport: a start in the foreground lets the export
+// loop begin only once its success is recorded, and not at all when it is
+// overtaken.
+func TestLaunchSafetyForegroundExport(t *testing.T) {
+	for _, overtaken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("overtaken %v", overtaken), func(t *testing.T) {
+			dir := lookRound(t)
+			// With no stored choice, what this start stores is tentative.
+			if err := os.RemoveAll(filepath.Join(dir, "state", round.ChoiceDir)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "state", "telemetry"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			folder, err := round.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tentative := func() bool { return round.ReadActiveChoice(dir).Parts.Tentative != nil }
+			calling, answered := make(chan struct{}), make(chan bool, 1)
+			step := &round.LastStep{Folder: folder, Service: true, Choice: lookStored, Now: time.Now, After: time.After,
+				Live: func(context.Context) ([]string, error) { return nil, nil },
+				Hook: func(point round.StartPoint) {
+					// The success is about to be recorded.
+					if point != round.PointMarkers {
+						return
+					}
+					select {
+					case <-calling:
+					case <-time.After(20 * time.Second): // clock-bound
+						t.Error("the export loop did not come to its first pass")
+						return
+					}
+					if !tentative() {
+						t.Error("the choice is not tentative before the success")
+					}
+					select {
+					case <-answered:
+						t.Error("the first pass was let go before the success")
+					default:
+					}
+					if !overtaken {
+						return
+					}
+					own, err := filepath.Glob(filepath.Join(dir, "state", ".start-*"))
+					if err != nil || len(own) == 0 {
+						t.Errorf("no file of the start: %v", err)
+					}
+					for _, path := range own {
+						if err := os.Remove(path); err != nil {
+							t.Error(err)
+						}
+					}
+				},
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var out, errOut bytes.Buffer
+			err = Run(ctx, Config{Factory: dir}, Deps{
+				LookupEnv: func(name string) (string, bool) { return lookCollector, name == "OTEL_EXPORTER_OTLP_ENDPOINT" },
+				Herdr:     herdrtest.NewCore("one"),
+				Notify:    func(string, string) {},
+				Stdout:    &out, Stderr: &errOut,
+				Signals: make(chan os.Signal, 1),
+				Start:   step,
+				RunTelemetry: func(ctx context.Context, _ string, opts lifecycle.LoopOptions) error {
+					close(calling)
+					goes := true
+					if opts.BeforeExport == nil {
+						t.Error("nothing is waited for before the first pass")
+					} else {
+						goes = opts.BeforeExport(ctx)
+					}
+					if goes && tentative() {
+						t.Error("a first pass may begin on a tentative choice")
+					}
+					answered <- goes
+					<-ctx.Done()
+					return nil
+				},
+				OnReady: func() {
+					select {
+					case goes := <-answered:
+						if !goes {
+							t.Error("no first pass after the success")
+						}
+					case <-time.After(20 * time.Second): // clock-bound
+						t.Error("the first pass still waits after the success")
+					}
+					cancel()
+				},
+			})
+			var late *round.Overtaken
+			if !overtaken {
+				if err != nil || tentative() {
+					t.Fatalf("Run = %v, tentative %v, %s", err, tentative(), errOut.String())
+				}
+				return
+			}
+			if !errors.As(err, &late) || out.Len() != 0 {
+				t.Fatalf("Run = %v, %q", err, out.String())
+			}
+			select {
+			case goes := <-answered:
+				if goes {
+					t.Error("an overtaken start let a first pass go")
+				}
+			default:
+				t.Error("the export loop was not waited for")
+			}
+		})
 	}
 }

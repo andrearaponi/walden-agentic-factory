@@ -237,6 +237,9 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		suspended: make(map[string]bool), warned: make(map[string]bool)}
 	defer live.close()
 
+	// succeeded is closed when a start in the foreground has recorded its
+	// success, or has said why it cannot.
+	succeeded := make(chan struct{})
 	var telDone chan error
 	if telEnabled {
 		runTel := deps.RunTelemetry
@@ -264,6 +267,18 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		}
 		if deps.Child && deps.Settings != nil {
 			loopOpts.Settings = afterParent(runCtx, cfg.Factory, nowFn, afterFn, deps.Settings)
+		}
+		if deps.Start != nil && !deps.Child {
+			// Until then the choice of this start is tentative: no export pass
+			// is made before, and none at all when the start fails.
+			loopOpts.BeforeExport = func(ctx context.Context) bool {
+				select {
+				case <-succeeded:
+					return true
+				case <-ctx.Done():
+					return false
+				}
+			}
 		}
 
 		startTel := func() chan error {
@@ -337,6 +352,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		}
 		ready = true
 		step.Release()
+		close(succeeded)
 	}
 
 	_, _ = fmt.Fprintf(stdout, "serve: running (pid %d)\n", os.Getpid())

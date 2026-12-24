@@ -22,6 +22,21 @@ var off = []string{endpointEnv("")}
 
 const otherChoice = "the active choice of the round is"
 
+// typed puts one record in the spool, types telemetry export with env and
+// returns its exit status and whether a request reached the collector.
+func (f *factory) typed(col *telemetrytest.Collector, env []string) (int, bool) {
+	f.t.Helper()
+	spool := filepath.Join("state", "telemetry", "events.jsonl")
+	content, err := os.ReadFile(filepath.Join(f.dir, spool))
+	if err != nil && !os.IsNotExist(err) {
+		f.t.Fatal(err)
+	}
+	f.write(spool, string(content)+fmt.Sprintf(`{"v":1,"kind":"log","time":%d,"body":"test","severity":"INFO","attrs":{"event.name":"operator.notify"}}`, time.Now().Unix())+"\n")
+	before := len(col.Requests())
+	got := f.run(env, "telemetry", "export")
+	return got.code, len(col.Requests()) > before
+}
+
 // startDaemon starts a telemetry daemon of the round, at metadata, which every
 // stored choice of these tests allows, and waits for its lock.
 func (f *factory) startDaemon() *child {
@@ -242,19 +257,18 @@ func TestLaunchSafetyR4AC2(t *testing.T) {
 		}
 	}
 
-	// Both starts fail: the choice before them is back after the second
-	// failure, and not before it, unless the start that stored the choice
-	// fails first and finds that the other one is still going on. agents up
-	// holds the start lock while Core answers its first launch: the storer
-	// waits for it, here long enough. agents add holds no lock then, and its
-	// launch is registered: the choice stays tentative.
+	// Both starts fail. When the start that stored the choice fails last, the
+	// choice before them is back. When it fails first, the other one is still
+	// going on: the choice stays tentative, also after the other one failed, and
+	// sends less until a start succeeds. The other start is agents up, which
+	// holds the start lock while Core answers its first launch, or agents add,
+	// which holds no lock then and has its launch registered.
 	seconds := []struct {
 		name, held string
 		args       []string
-		locked     bool
 	}{
-		{"agents up", orchestrator, []string{"agents", "up"}, true},
-		{"agents add", tester, []string{"agents", "add", tester}, false},
+		{"agents up", orchestrator, []string{"agents", "up"}},
+		{"agents add", tester, []string{"agents", "add", tester}},
 	}
 	for _, before := range []struct{ name, stored, capture string }{
 		{"no choice before", "", "metadata"},
@@ -316,19 +330,14 @@ func TestLaunchSafetyR4AC2(t *testing.T) {
 						t.Fatalf("the choice was taken out after one failure: %s", f.active())
 					}
 				}
-				switch {
-				case heldFirst && second.locked:
-					failHeld()
-					tentative()
-					// The held start waits one second for the other one.
-					failOther()
-					f.exit(start, 1)
-				case heldFirst:
+				if heldFirst {
+					// The other start goes on until the one that stored is over.
 					failHeld()
 					f.exit(start, 1)
 					tentative()
 					failOther()
-				default:
+					tentative()
+				} else {
 					failOther()
 					tentative()
 					failHeld()
@@ -339,21 +348,37 @@ func TestLaunchSafetyR4AC2(t *testing.T) {
 				// With nothing before, the file says that no choice is confirmed.
 				parts := round.ReadActiveChoice(f.dir).Parts
 				none := parts.Confirmed == nil && parts.Tentative == nil && parts.Limit == nil
-				switch {
-				case heldFirst && !second.locked:
-					tentative()
-				case before.stored == "" && !none, before.stored != "" && f.active() != stored:
+				if !heldFirst && (before.stored == "" && !none || before.stored != "" && f.active() != stored) {
 					t.Fatalf("the stored choice: %s, before: %s", f.active(), stored)
 				}
-				// A start with the earlier choice goes on.
-				if before.stored != "" {
-					var earlier []string
-					if before.stored == "metadata" {
-						earlier = []string{"FACTORY_OTEL_CAPTURE=metadata"}
+				// What a failed start leaves only takes away: a send at full is
+				// refused, one at metadata goes out.
+				metadata := []string{"FACTORY_OTEL_CAPTURE=metadata"}
+				if heldFirst {
+					if code, sent := f.typed(col, nil); code != 1 || sent {
+						t.Fatalf("a send at full: exit %d, sent %v", code, sent)
 					}
-					f.ok(earlier, detached...)
-					f.servicePID()
-					f.confirmed(col.URL, before.stored)
+					if code, sent := f.typed(col, metadata); code != 0 || !sent {
+						t.Fatalf("a send at metadata: exit %d, sent %v", code, sent)
+					}
+				}
+				// A start with the earlier choice, or a first one, goes on, and
+				// then a send with it goes out.
+				var earlier []string
+				capture := before.stored
+				switch capture {
+				case "":
+					capture = "full"
+				case "metadata":
+					earlier = metadata
+				}
+				f.ok(earlier, detached...)
+				f.servicePID()
+				f.confirmed(col.URL, capture)
+				f.stop()
+				f.noService()
+				if code, sent := f.typed(col, earlier); code != 0 || !sent {
+					t.Fatalf("a send after the recovery: exit %d, sent %v", code, sent)
 				}
 			})
 		}

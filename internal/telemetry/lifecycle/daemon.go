@@ -53,6 +53,9 @@ type LoopOptions struct {
 	// Pause, when set, gets the line of each pause and resume in place of the
 	// log of the daemon. The service writes them into its own log.
 	Pause func(line string)
+	// BeforeExport, when set, is called once, before the first export pass. The
+	// loop ends without a pass when it returns false.
+	BeforeExport func(ctx context.Context) bool
 }
 
 // StartOptions configures StartDaemon.
@@ -323,6 +326,13 @@ func RunLoop(ctx context.Context, factoryDir string, opts LoopOptions) error {
 				lastSampleOK = &v
 			}
 			nextSample = began.Add(sampleInterval)
+		}
+
+		if before := opts.BeforeExport; before != nil {
+			opts.BeforeExport = nil
+			if !before(ctx) {
+				return nil
+			}
 		}
 
 		if mayExport() {

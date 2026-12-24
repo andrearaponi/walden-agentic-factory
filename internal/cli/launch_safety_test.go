@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -127,5 +128,34 @@ func TestLaunchSafetyR3AC7(t *testing.T) {
 	}
 	if asked != 1 || transport.attempts.Load() != 0 {
 		t.Fatalf("after the yes: %d services asked, %d connections", asked, transport.attempts.Load())
+	}
+}
+
+// TestLaunchSafetyServeWithoutState: serve in a folder that has no state/
+// names what is missing, in the foreground and detached, and writes nothing.
+func TestLaunchSafetyServeWithoutState(t *testing.T) {
+	for _, name := range []string{"FACTORY_LAUNCH_ID", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HERDR_PANE_ID"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range [][]string{{"serve"}, {"serve", "--detach"}} {
+		dir := t.TempDir()
+		var out, errOut bytes.Buffer
+		code := Main(Env{
+			Args:    append(mode, "--factory", dir),
+			Stdout:  &out,
+			Stderr:  &errOut,
+			Exe:     filepath.Join(dir, "bin", "factory"),
+			Herdr:   herdrtest.NewCore("one"),
+			Signals: make(chan os.Signal, 1),
+		})
+		if code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "has no folder state/") {
+			t.Errorf("%v: exit %d, %q, %q", mode, code, out.String(), errOut.String())
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("%v: the folder has %d entries, %v", mode, len(entries), err)
+		}
 	}
 }
