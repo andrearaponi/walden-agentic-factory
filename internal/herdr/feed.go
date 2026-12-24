@@ -2,6 +2,8 @@ package herdr
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +25,9 @@ type Feed struct {
 type Update struct {
 	initial *Reducer
 	event   Event
+	// gone lists the addresses that a replacement lacks without a reason and
+	// that Core's complete list did not rule out.
+	gone []string
 }
 
 // Replacement settles all currently published bindings, unlike a normal
@@ -51,6 +56,12 @@ func Follow(parent context.Context, client Client, known *round.Register, now fu
 			cancel(err)
 			return
 		}
+		// A stream says nothing about a terminal that left its filter. One
+		// complete list tells such a terminal from one that ended.
+		seen := newSightings(s.Initial)
+		for _, addr := range unexplained(s.ctx, client, known.CoreID, registeredWithout(known, s.Initial), after) {
+			r.unverify(addr)
+		}
 		next := Update{initial: r}
 		for {
 			select {
@@ -65,6 +76,9 @@ func Follow(parent context.Context, client Client, known *round.Register, now fu
 				return
 			}
 			next = Update{event: e}
+			if missing := seen.note(e, filter); len(missing) > 0 {
+				next.gone = unexplained(s.ctx, client, known.CoreID, missing, after)
+			}
 		}
 	}()
 	return f
@@ -88,7 +102,13 @@ func (f *Feed) Apply(u Update, ok bool, current *round.Register) (bool, error) {
 		f.reducer = u.initial
 		return true, nil
 	}
-	return f.reducer.Apply(u.event, current)
+	changed, err := f.reducer.Apply(u.event, current)
+	if err == nil && changed {
+		for _, addr := range u.gone {
+			f.reducer.unverify(addr)
+		}
+	}
+	return changed, err
 }
 
 // View is unavailable until the first update, and again after failure.
@@ -118,3 +138,121 @@ func (f *Feed) Err() error {
 }
 
 func (f *Feed) Close() { f.cancel(context.Canceled); <-f.done }
+
+// The complete list is read while the stream keeps its facts in order, so its
+// limit stays far below the one after which a silent stream has failed.
+const listLimit = 10 * time.Second
+
+// unexplained returns the missing addresses that the complete list holds, and
+// all of them when there is no complete list. Neither is an end of a program.
+func unexplained(ctx context.Context, client Client, coreID string, missing []string, after func(time.Duration) <-chan time.Time) []string {
+	if len(missing) == 0 {
+		return nil
+	}
+	_, records, err := completeList(ctx, client, coreID, listLimit, after)
+	if err != nil {
+		return missing
+	}
+	listed := make(map[string]bool, len(records))
+	for _, t := range records {
+		listed[t.Address] = true
+	}
+	return slices.DeleteFunc(missing, func(addr string) bool { return !listed[addr] })
+}
+
+// registeredWithout lists the registered addresses that the first answer
+// lacks. A reserved launch has no address yet.
+func registeredWithout(known *round.Register, snap Snapshot) []string {
+	held := addresses(snap)
+	var missing []string
+	for _, l := range known.Members {
+		if l.Phase != round.Reserved && l.Address != "" && !held[l.Address] {
+			missing = append(missing, l.Address)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
+
+func addresses(snap Snapshot) map[string]bool {
+	held := make(map[string]bool, len(snap.Terminals)+len(snap.Invalid))
+	for _, t := range snap.Terminals {
+		held[t.Address] = true
+	}
+	for _, addr := range snap.Invalid {
+		held[addr] = true
+	}
+	return held
+}
+
+// sightings are the terminals that one stream has seen live and has not seen
+// end or leave.
+type sightings struct {
+	seq  uint64
+	live map[string]bool
+}
+
+func newSightings(snap Snapshot) *sightings {
+	s := &sightings{seq: snap.Seq}
+	s.replace(snap)
+	return s
+}
+
+func (s *sightings) replace(snap Snapshot) {
+	s.live = make(map[string]bool)
+	for _, t := range snap.Terminals {
+		if t.State == "live" && !strings.Contains(t.Address, "/") {
+			s.live[t.Address] = true
+		}
+	}
+}
+
+// note follows one fact. For a replacement after missed facts it returns the
+// terminals that were live and that the replacement lacks.
+func (s *sightings) note(e Event, filter Filter) []string {
+	if e.Kind == "heartbeat" || e.Seq <= s.seq {
+		return nil
+	}
+	s.seq = e.Seq
+	switch e.Kind {
+	case "missed":
+		if e.Missed == nil {
+			return nil
+		}
+		held := addresses(*e.Missed)
+		var missing []string
+		for addr := range s.live {
+			if !held[addr] {
+				missing = append(missing, addr)
+			}
+		}
+		slices.Sort(missing)
+		s.replace(*e.Missed)
+		return missing
+	case "finished", "removed", "lost", "restarted", "invalid":
+		delete(s.live, e.Address)
+	case "created":
+		if e.Record != nil && e.Record.State == "live" {
+			s.live[e.Address] = true
+		} else {
+			delete(s.live, e.Address)
+		}
+	case "labels":
+		switch {
+		case e.Labels[RoundLabel] != filter.RoundID:
+			delete(s.live, e.Address)
+		case e.Record != nil && e.Record.State == "live":
+			s.live[e.Address] = true
+		}
+	}
+	return nil
+}
+
+// unverify marks an address that only a complete list, or no list, speaks for.
+// A fact of the stream about an end or a bad record still stands.
+func (r *Reducer) unverify(address string) {
+	if state, ok := r.stopped[address]; ok && state != Mismatch {
+		return
+	}
+	r.stop(address, Mismatch)
+}

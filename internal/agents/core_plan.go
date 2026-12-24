@@ -23,6 +23,11 @@ type launchPlan struct {
 	fallback   string
 	settings   settingsFile
 	claudeDir  string
+
+	// What the preview says about the skills of the row.
+	skills        []skillEntry
+	overrides     map[string]any // the row's own skillOverrides
+	overridesFrom string
 }
 
 // A batch owns the lifecycle lock and the checked control connection. No
@@ -125,7 +130,7 @@ func planRow(dir string, row Row, dry bool) (launchPlan, error) {
 	if row.Role == "" || row.Role == "assistant" || row.Kind == "" {
 		return p, fmt.Errorf("team.tsv: invalid role or program for %s", row.Name)
 	}
-	args, roleFile, hasRole, err := rowArguments(dir, row, &p.settings)
+	args, roleFile, hasRole, err := rowArguments(dir, row, &p)
 	if err != nil {
 		return p, err
 	}
@@ -188,10 +193,15 @@ func (b *batch) checkNames() error {
 		switch {
 		case m.Presence == herdr.Pending:
 			conflicts = append(conflicts, fmt.Sprintf("%s has unresolved launch %s; inspect with factory agents list", name, m.LaunchID))
-		case m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable:
-			conflicts = append(conflicts, fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address))
-		case m.TakenBy != "":
-			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, m.TakenBy))
+		// An ended record that keep holds is still in Core, so the name is not free.
+		case m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable || m.Presence == herdr.Finished && b.view.Condition(name).Keep:
+			refusal := fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address)
+			if explained := b.explanation(name); explained != "" {
+				refusal += ": " + explained
+			}
+			conflicts = append(conflicts, refusal)
+		case b.view.Conflict(name) != "":
+			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, b.view.Conflict(name)))
 		case m.Presence == herdr.Live:
 			conflicts = append(conflicts, fmt.Sprintf("%s is already running in %s; use factory agents add NAME for missing workers", name, m.Address))
 		}
@@ -240,6 +250,7 @@ func preview(ctx context.Context, o Options, name, like string) error {
 			note = " (executable not found)"
 		}
 		fmt.Fprintf(o.stdout(), "would start %s in %s%s:\n%s\n", p.row.Name, ShellQuote(b.folder.RealDir), note, formatQuotedCommand(p.argv))
+		previewSkills(o.stdout(), p)
 	}
 	if b.view.Available() {
 		fmt.Fprintln(o.stdout(), "names: checked and free on this Core")

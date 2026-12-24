@@ -35,3 +35,23 @@ Review this file before non-trivial work when the current request matches past m
 - Lesson: A missing wait mark does not distinguish a wait that never ran from one that already consumed the event. The recipient cursor records the difference.
 - Guardrail: Pause the sender after append. Let the wait process the first snapshot or a clock tick on each side of the prompt decision. Assert both the output and the number of terminal submissions, including a failed write and a partially read approval.
 
+### 2026-12-22T13:22:11Z | herdr-observers | requirements
+- Trigger: Three independent readings in a row found a major in the text that tells a person how to release or replace a worker. Two corrections gave the registered address without the Core or the window it belongs to.
+- Lesson: A Core address names a terminal only together with its Core. A command that is right in the factory's own shell can act on another terminal when a person runs it elsewhere.
+- Guardrail: For every command that a text gives to a person, check it as printed from a shell that selects another Core with a terminal at the same address. State one rule for all such commands instead of correcting them one by one.
+
+### 2026-12-22T15:02:02Z | herdr-observers | requirements
+- Trigger: A review found that the new unverified state removed the attention line about nobody working. The first review had found the same loss for the kept state, and that correction named only the kept state.
+- Lesson: A rule corrected for one state of a worker was not carried to the state added later. The hand-off text, the next step and the way back to work were missing for the same reason.
+- Guardrail: When a specification adds a state, list every rule that names a sibling state (views, attention lines, waits, hand-off, the worker's own commands, next step, return to work) and write what the new state does for each, the orchestrator included.
+
+### 2026-12-22T18:22:07Z | herdr-observers | requirements
+- Trigger: In the sixth review a trial of the criteria on a clone failed the approved proof of factory-wait R6.AC3. Its setup builds a replaced worker and expects 'not asked', while R1.AC11 asks for 'gone'. Five earlier readings compared the criteria only with the texts of the contracts.
+- Lesson: An approved proof can fix a behavior in its setup that the text of its criterion does not state. Reading the contracts does not find that conflict.
+- Guardrail: When a criterion changes what an existing state reports, apply the change to a scratch clone and run the approved tests before the first review of the requirements. Take a conflict with an approved proof to the operator at once.
+
+### 2026-12-22T19:40:36Z | herdr-observers | requirements
+- Trigger: In the eighth review the impact table named factory-status R6.AC6 for the attention line about nobody working, but not slim-board R3, which had changed the same line for closed rounds. The check then asked for a release in a round where Pending says that no action is needed.
+- Lesson: The impact table was built from the feature that first defined each output. A later feature can own part of the same output, and a criterion can own what a command may write.
+- Guardrail: For each output that a feature changes (a line of status, a report of a wait, a warning, a written file, a JSON key), search the criteria of every specification for that output, open, held and closed rounds included. Do it before the first review of the requirements.
+

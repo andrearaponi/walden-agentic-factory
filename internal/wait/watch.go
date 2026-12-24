@@ -28,8 +28,16 @@ type Watch struct {
 	Version   int                    `json:"version,omitempty"`
 	Agents    map[string]*AgentWatch `json:"agents"`
 	Questions map[int]bool           `json:"questions"` // reported
+	// Kept is the launch of each worker whose keep this actor has reported.
+	// It goes with the first verified observation after the release.
+	Kept map[string]string `json:"kept,omitempty"`
 	watch.Resume
+
+	held map[string]held // the workers that keep holds, as this wait saw them
 }
+
+// held is a worker that keep holds, with what a report says about it.
+type held struct{ launch, detail string }
 
 // AgentWatch is what is kept about one agent.
 type AgentWatch struct {
@@ -56,6 +64,7 @@ const (
 	ReportStall    = "stall"
 	ReportNoWait   = "no-wait"
 	ReportQuestion = "question"
+	ReportKept     = "kept"
 )
 
 // Report is one thing that a wait tells about an agent or a question.
@@ -67,6 +76,7 @@ type Report struct {
 	Assigned    time.Time // of the step of a stall
 	Question    int
 	Audience    string
+	Detail      string // the cause and next step of a kept worker
 
 	seq int64
 }
@@ -80,6 +90,8 @@ func ReportLine(r Report, loc *time.Location) string {
 		return fmt.Sprintf("agent %s: free for %d min with no wait running", r.Agent, r.Minutes)
 	case ReportQuestion:
 		return fmt.Sprintf("question %d: open for %d min, for %s", r.Question, r.Minutes, r.Audience)
+	case ReportKept:
+		return fmt.Sprintf("agent %s: kept: %s", r.Agent, r.Detail)
 	}
 	return fmt.Sprintf("agent %s: %s", r.Agent, r.Kind)
 }
@@ -151,6 +163,12 @@ func (w *Watch) ObserveMember(name string, m herdr.Member) (string, bool) {
 		w.Lose(name)
 		return "", false
 	}
+	// A launch ends once, whatever Core does with its address afterwards.
+	if old.LaunchID == next.LaunchID && old.Status == ReportGone && next.Status == ReportGone {
+		next = old
+	}
+	delete(w.held, name)
+	delete(w.Kept, name)
 	a := w.agent(name)
 	if old.LaunchID != next.LaunchID {
 		a.Reported = 0
@@ -163,8 +181,35 @@ func (w *Watch) ObserveMember(name string, m herdr.Member) (string, bool) {
 	return next.Status, true
 }
 
+// Keep notes that keep holds a worker: it is not measured, and nothing else is
+// told of it, until it is verified again. It says whether this actor has still
+// to be told of the keep of this launch.
+func (w *Watch) Keep(name, launch, detail string) bool {
+	if a := w.Agents[name]; a != nil {
+		a.Spell, a.seen = nil, false
+	}
+	if w.held == nil {
+		w.held = map[string]held{}
+	}
+	w.held[name] = held{launch, detail}
+	return w.Kept[name] != launch
+}
+
+// Told records that the actor was told of a keep.
+func (w *Watch) Told(name string) {
+	k, ok := w.held[name]
+	if !ok {
+		return
+	}
+	if w.Kept == nil {
+		w.Kept = map[string]string{}
+	}
+	w.Kept[name] = k.launch
+}
+
 // Lose forgets what this wait saw of an agent that it can no longer ask about.
 func (w *Watch) Lose(name string) {
+	delete(w.held, name)
 	if a := w.Agents[name]; a != nil {
 		a.seen = false
 	}
@@ -203,6 +248,13 @@ func (w *Watch) Due(s *board.State, c Config, orchestratorWaits *bool, now time.
 	open := s.Status != "held"
 
 	for _, name := range c.Watched {
+		// A keep is told in a held round too: a resume could not be delivered.
+		if k, kept := w.held[name]; kept {
+			if w.Kept[name] != k.launch && (c.Role == Orchestrator || name == c.Orchestrator) {
+				due = append(due, Report{Kind: ReportKept, Agent: name, Detail: k.detail})
+			}
+			continue
+		}
 		a := w.Agents[name]
 		if a == nil || !a.seen {
 			continue
@@ -261,6 +313,10 @@ func (w *Watch) Made(reports []Report) {
 	for _, r := range reports {
 		if r.Kind == ReportQuestion {
 			w.Questions[r.Question] = true
+			continue
+		}
+		if r.Kind == ReportKept {
+			w.Told(r.Agent)
 			continue
 		}
 		a := w.agent(r.Agent)
