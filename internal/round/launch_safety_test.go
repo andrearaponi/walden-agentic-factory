@@ -415,7 +415,7 @@ func TestLaunchSafetyPlanYes(t *testing.T) {
 		"- Telemetry: off.",
 		"* **Telemetry:** off.",
 		"- **Telemetria:** spenta.",
-		"- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>. They are written in factory.env.",
+		"- **Telemetry:** <off, or on with the collector of OTEL_EXPORTER_OTLP_ENDPOINT and the FACTORY_OTEL_CAPTURE, metadata or full, that the operator chose>",
 		"- **Telemetry:** <off, or the collector of OTEL_EXPORTER_OTLP_ENDPOINT>",
 		"- **Telemetry:** off.",
 		"- **Telemetry:** none.",

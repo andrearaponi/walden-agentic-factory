@@ -300,10 +300,13 @@ func (f *factory) ok(extra []string, args ...string) result {
 // notification of an assistant whose shell names the collector.
 func (f *factory) record(collector, marker string) {
 	f.t.Helper()
-	before := f.records()
+	// Only the notifications are counted: a service or a daemon that runs adds
+	// its samples to the spool at any moment.
+	notices := func() int { return strings.Count(f.spool(), `"operator.notify"`) }
+	before := notices()
 	f.ok([]string{endpointEnv(collector)}, "notify", "title", marker)
-	if f.records() != before+1 {
-		f.t.Fatalf("the notification left no record")
+	if got := notices(); got != before+1 {
+		f.t.Fatalf("the notification left %d records", got-before)
 	}
 }
 
