@@ -42,7 +42,7 @@ Keep Go implementation details out of the map. Name only user paths, commands, r
 
 - [Round lifecycle](./round-lifecycle.md) covers product and round init, `agents up`, `agents kinds`, `agents add`, `agents list`, `status`, `agents remove`, and `close`.
 - [Item workflow](./item-workflow.md) covers `worktree` (`main`, `integration`, `add`, `list`), `item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `delivery merged`, `show`, `metrics`, and `log verify`.
-- [Pending hand-offs](./pending-handoffs.md) covers `status --for assistant`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
+- [Pending hand-offs](./pending-handoffs.md) covers `status --for assistant`, `pending`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
 - [Serve watches](./serve-watches.md) covers foreground and detached `serve`, `serve --stop`, `agents up` and `agents add` while `serve` runs, delayed-start stall alerts, question and merge alerts, and stream failure.
 - [Costs report](./costs-report.md) covers offline local `costs` and `costs --by` breakdowns with signed rounding notes on synthetic pi and Claude Code sessions, `--since`, and `--cwd`.
 - [Rework report](./rework-report.md) covers offline local `rework` category and item tables, two-way signed rounding notes, and reconciliation with `costs --by item`.

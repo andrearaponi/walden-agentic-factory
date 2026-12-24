@@ -38,6 +38,12 @@ type data struct {
 	Repo        string            `json:"repo"`
 	Commit      string            `json:"commit"`
 	AsPredicted bool              `json:"as_predicted"`
+	Findings    []finding         `json:"findings"` // those that a review opens
+}
+
+type finding struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
 }
 
 // dataOf reads the data of an event of the log, which the log has checked.

@@ -145,7 +145,7 @@ Read [features/README.md](features/README.md) for the full verification index an
 
 - [features/round-lifecycle.md](features/round-lifecycle.md): product and round init, `agents up`, `agents kinds`, `agents add`, `agents list`, `status`, `agents remove`, and `close`.
 - [features/item-workflow.md](features/item-workflow.md): `worktree` (`main`, `integration`, `add`, `list`), `item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `delivery merged`, `show`, `metrics`, and `log verify`.
-- [features/pending-handoffs.md](features/pending-handoffs.md): `status --for assistant`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
+- [features/pending-handoffs.md](features/pending-handoffs.md): `status --for assistant`, `pending`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
 - [features/serve-watches.md](features/serve-watches.md): foreground and detached `serve`, `serve --stop`, `agents up` and `agents add` while `serve` runs, delayed-start stall alerts, question and merge alerts, and stream failure.
 - [features/costs-report.md](features/costs-report.md): offline local `costs` and `costs --by` breakdowns with signed rounding notes on synthetic pi and Claude Code sessions.
 - [features/rework-report.md](features/rework-report.md): offline local `rework` report with category and item tables, two-way signed rounding notes, and `costs --by item` reconciliation.
