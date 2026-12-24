@@ -233,6 +233,7 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 .res .dirty b,.res .dirty em{color:var(--rust)}
 .res .dirty code{background:color-mix(in srgb,var(--rust) 9%,var(--paper-2));color:var(--ink)}
 .health .sub{padding-left:.9rem}
+.progress{overflow-wrap:anywhere}
 .progress .facts{margin:0;font-family:var(--mono);font-size:.8rem;line-height:1.5}
 .progress .facts div{
   display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:0 .8rem;padding:.18rem 0;

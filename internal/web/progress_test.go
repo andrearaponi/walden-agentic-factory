@@ -7,15 +7,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -75,7 +78,15 @@ func newProgressRound(t *testing.T, agents ...string) *progressRound {
 	}
 	r.write(r.at("team.tsv"), team.String())
 	r.write(r.at("factory.env"), "ROUND=\"demo\"\nLOCK_DIR=\""+r.locks+"\"\n")
-	r.team = herdrtest.RegisterTeam(t, r.dir, nil)
+	// Core registers a name of at most 32 characters: a longer one stays a row
+	// of the team without a terminal.
+	addresses := map[string]string{}
+	for i, name := range agents {
+		if len(name) <= 32 {
+			addresses[name] = fmt.Sprintf("t%d", i+1)
+		}
+	}
+	r.team = herdrtest.RegisterTeam(t, r.dir, addresses)
 	r.put("assistant", "log.opened", "", map[string]any{"format": 1, "round": "demo", "version": "0.10.0"}, "")
 	return r
 }
@@ -2198,5 +2209,564 @@ func TestProgressR3AC5(t *testing.T) {
 			r.note(text)
 		}
 		check(r, r.readAt(24, 22, 0), "the round is delivered")
+	}
+}
+
+// The tests of what Progress may not do, show or hide.
+
+// keepPage writes the page of a scene into the folder that PROGRESS_PAGES names,
+// for a measurement in a browser. Without it nothing is written.
+func keepPage(t *testing.T, name, page string) {
+	t.Helper()
+	folder := os.Getenv("PROGRESS_PAGES")
+	if folder == "" {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(folder, name+".html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// added is what Progress puts on the page: its part and the second rows of the
+// items, with their details.
+func added(t *testing.T, page string) string {
+	t.Helper()
+	out := progressSection(page)
+	for _, row := range itemRows(t, page) {
+		out += "\n" + row.raw
+	}
+	for _, m := range nowState.FindAllString(page, -1) {
+		out += "\n" + m
+	}
+	return out
+}
+
+func TestProgressR4AC1(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("ALPHA", "feat")
+	r.add("BETA", "")
+	r.write(r.taskPath("app", "ALPHA", "feat"), taskList(1, 2))
+	r.assign("ALPHA", "wf-impl", "implementation")
+	r.assign("BETA", "wf-spec", "design")
+	r.ask(1, "BETA", "operator", true, "THE-QUESTION?")
+	r.note("project estimate: 2026-12-26T18:00Z, valid until 2026-12-25T12:00Z")
+	r.report("wf-impl", "working")
+	worktree := r.at("wt", "app", "ALPHA")
+	r.lock("heavy", r.held(os.Getpid(), 0, 44, worktree))
+
+	// A cut last line changes nothing.
+	whole := progressSection(r.page())
+	r.save(`{"seq":99,"at":"2026-12-24T`)
+	if got := progressSection(r.page()); got != whole {
+		t.Errorf("with a cut last line:\n%s\nwant:\n%s", got, whole)
+	}
+	r.save("")
+
+	log, err := os.ReadFile(r.at("board", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(log), "\n")
+	damaged := 0
+	for i, line := range lines {
+		if strings.Contains(line, "THE-QUESTION") {
+			lines[i], damaged = `{"seq":`, damaged+1
+		}
+	}
+	if damaged != 1 {
+		t.Fatalf("%d lines damaged", damaged)
+	}
+	r.write(r.at("board", "events.jsonl"), strings.Join(lines, "\n"))
+
+	page, without := r.page(), pageOf(t, false, r)
+	want := map[string]string{
+		"Log": "a line of the event log is not valid, so everything that Progress takes from the log is unknown; " +
+			"factory log verify names the line",
+		"Working now": "wf-impl",
+		"Background":  "a command holds heavy for 44 min: the process that holds the lock is there",
+	}
+	if got := facts(page); !maps.Equal(got, want) {
+		t.Errorf("Progress of a damaged log:\n%q\nwant:\n%q", got, want)
+	}
+	section := progressSection(page)
+	for _, word := range []string{"<table", "<details", "ALPHA", "BETA", "design", "implementation", "estimate",
+		"nobody", "question", "integrated", "delivered", "2026-12-2"} {
+		if strings.Contains(section, word) {
+			t.Errorf("Progress of a damaged log has %q: %s", word, section)
+		}
+	}
+	items := func(page string) string {
+		_, rest, _ := strings.Cut(page, `<h3>Items</h3>`)
+		found, _, _ := strings.Cut(rest, `</section>`)
+		return found
+	}
+	if items(page) != items(without) || items(page) == "" {
+		t.Errorf("the rows of Items:\n%s\nwithout Progress:\n%s", items(page), items(without))
+	}
+
+	// A time that cannot be read makes what needs it unknown, and nothing else.
+	r = newProgressRound(t)
+	closedDesigns(r, "d", 30, 40, 50)
+	r.add("seen", "")
+	r.add("lost", "")
+	r.assign("seen", "wf-spec", "design")
+	r.wait(10)
+	r.now = r.clock
+	r.putAt("2026-13-01T10:00:00.000Z", "wf-orch", "item.assigned", "lost",
+		map[string]any{"to": "wf-impl", "step": "design"}, "")
+	page = r.page()
+	times := openTimes(page)
+	if got := times["lost: design, open"]; got.elapsed != "unknown" ||
+		got.left != "no estimate: a time in the log cannot be read" {
+		t.Errorf("at a month 13: %+v", got)
+	}
+	if got := times["seen: design, open"]; got.elapsed != "10 min" || !strings.HasPrefix(got.left, "about ") {
+		t.Errorf("next to it: %+v", got)
+	}
+}
+
+// everyPhase is a round with items in every phase, their task documents, a
+// check script and a held lock.
+func everyPhase(t *testing.T) *progressRound {
+	t.Helper()
+	r := newProgressRound(t)
+	for _, id := range []string{"queued", "design", "round0", "implementation", "review", "ready",
+		"integrated", "delivered", "dropped"} {
+		r.add(id, "feat")
+		r.write(r.taskPath("app", id, "feat"), taskList(1, 2))
+	}
+	r.merge("delivered", "app")
+	r.deliver()
+	r.merge("integrated", "app")
+	r.assign("design", "wf-spec", "design")
+	r.assign("round0", "wf-rev", "round0", "design")
+	r.assign("implementation", "wf-impl", "implementation")
+	r.step("review", "implementation", 5)
+	r.assign("review", "wf-rev", "review", "code")
+	r.step("ready", "implementation", 5)
+	r.request("ready", "app")
+	r.drop("dropped")
+	r.assign("", "wf-orch", "integration")
+	r.ask(1, "design", "operator", true, "Which?")
+	r.report("wf-spec", "working")
+	r.write(r.at("checks", "product.status.sh"), "echo \"all is well\"\n")
+	r.lock("heavy", r.held(os.Getpid(), 0, 44, r.at("wt", "app", "implementation")))
+	return r
+}
+
+// filesOf is the name, size, time and content of every file below the folders.
+func filesOf(t *testing.T, folders ...string) []string {
+	t.Helper()
+	var out []string
+	for _, folder := range folders {
+		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			var content []byte
+			if info.Mode().IsRegular() {
+				if content, err = os.ReadFile(path); err != nil {
+					return err
+				}
+			}
+			out = append(out, fmt.Sprintf("%s %s %d %d %x", path, info.Mode(), info.Size(),
+				info.ModTime().UnixNano(), sha256.Sum256(content)))
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func TestProgressR4AC2(t *testing.T) {
+	r := everyPhase(t)
+
+	// The programs that a reading could start write down that they were.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shims := t.TempDir()
+	calls := filepath.Join(t.TempDir(), "calls")
+	for name, then := range map[string]string{"git": `exec "` + git + `" "$@"`, "walden": "exit 0", "hc": "exit 1",
+		"ps": "exit 0", "sh": `exec /bin/sh "$@"`, "bash": `exec /bin/bash "$@"`} {
+		script := "#!/bin/sh\nprintf '%s\\n' \"" + name + " $*\" >> \"" + calls + "\"\n" + then + "\n"
+		if err := os.WriteFile(filepath.Join(shims, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", shims+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	// read is one reading as factory view makes it, with Progress or without it.
+	read := func(progress bool) (page, processes, core string) {
+		t.Helper()
+		if err := os.RemoveAll(calls); err != nil {
+			t.Fatal(err)
+		}
+		r.team.Core.ResetCalls()
+		page = pageOf(t, progress, r)
+		log, err := os.ReadFile(calls)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return page, string(log), fmt.Sprintf("%+v", r.team.Core.Calls())
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_SDK_DISABLED", "")
+	before := filesOf(t, r.dir, r.locks)
+	page, processes, core := read(true)
+	_, plainProcesses, plainCore := read(false)
+	if processes != plainProcesses || !strings.Contains(processes, "bash ") {
+		t.Errorf("processes:\n%s\nwithout Progress:\n%s", processes, plainProcesses)
+	}
+	if core != plainCore || core == "[]" {
+		t.Errorf("calls to Core:\n%s\nwithout Progress:\n%s", core, plainCore)
+	}
+	if !strings.Contains(progressSection(page), "heavy") || !strings.Contains(page, "tasks in app: 1 of 2") {
+		t.Fatalf("the page has no command or no tasks: %s", progressSection(page))
+	}
+
+	var requests atomic.Int32
+	collector := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	defer collector.Close()
+	silent := httptest.NewServer(http.NotFoundHandler())
+	silent.Close() // nobody answers there
+	for name, endpoint := range map[string]string{"on": collector.URL, "unanswered": silent.URL} {
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+		got, gotProcesses, gotCore := read(true)
+		if got != page || gotProcesses != processes || gotCore != core {
+			t.Errorf("with telemetry %s the reading differs", name)
+		}
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("the collector had %d requests", n)
+	}
+
+	if after := filesOf(t, r.dir, r.locks); !slices.Equal(before, after) {
+		t.Errorf("files changed:\n%q\nwere:\n%q", after, before)
+	}
+}
+
+func TestProgressR4AC3(t *testing.T) {
+	const (
+		item     = "MARK-item"
+		holder   = "mark-holder"
+		repo     = "app<b>mark"
+		resource = "heavy<i>mark"
+		title    = "Task <script>mark()</script>"
+		pid      = 2147483646
+		group    = 2147483645
+	)
+	r := newProgressRound(t, "wf-orch", holder, "wf-kept", "wf-lost", "wf-taken", "wf-rev")
+	r.add(item, "feat", repo)
+	r.write(r.taskPath(repo, item, "feat"), "- [x] 1. "+title+"\n")
+	for _, id := range []string{"kept", "lost", "taken", "noted", "closed"} {
+		r.add(id, "")
+	}
+	r.assign(item, holder, "implementation")
+	r.assign("kept", "wf-kept", "design")
+	r.assign("lost", "wf-lost", "design")
+	r.assign("taken", "wf-taken", "design")
+	r.report(holder, "working")
+	r.change("wf-kept", func(x *herdr.Terminal) { x.Keep = true })
+	r.change("wf-lost", func(x *herdr.Terminal) { x.Reason = "signaled" })
+	r.change("wf-taken", func(x *herdr.Terminal) { x.State, x.Status, x.FinishedMS = "finished", "", 500 })
+	r.team.Core.Set(herdr.Terminal{Name: "wf-taken", Address: "t9", State: "live", Status: "working", PID: 7,
+		CreatedMS: 1})
+
+	r.note("MARK-note about the round")
+	r.put("assistant", "note", "noted", nil, "MARK-item-note")
+	r.assign("noted", "wf-rev", "design")
+	r.block("noted", "design", "MARK-reason")
+	r.assign("closed", "wf-rev", "implementation")
+	r.put("wf-rev", "step.done", "closed", map[string]any{"step": "implementation"}, "MARK-closing")
+	r.ask(1, "noted", "operator", true, "MARK-question?")
+	r.note("project estimate: 2026-12-26T18:00Z, valid until 2026-12-25T12:00Z\nMARK-estimate")
+	worktree := r.at("wt", repo, item)
+	held := r.held(pid, group, 44, worktree)
+	held["owner"] = strings.Replace(held["owner"], "make test", "MARK-command --token MARK-secret", 1)
+	r.lock(resource, held)
+
+	page := r.page()
+	// The details are part of it, open or closed: they are in the page.
+	found := added(t, page)
+	private := []string{r.dir, r.locks, filepath.Dir(r.dir), "MARK-note", "MARK-item-note", "MARK-reason",
+		"MARK-closing", "MARK-question", "MARK-estimate", "MARK-command", "MARK-secret",
+		strconv.Itoa(pid), strconv.Itoa(group)}
+	for name, l := range r.team.Register.Members {
+		private = append(private, l.ID)
+		if l.ID == "" {
+			t.Fatalf("%s has no launch id", name)
+		}
+	}
+	for _, marker := range private {
+		if strings.Contains(found, marker) {
+			t.Errorf("Progress has %q: %s", marker, found)
+		}
+	}
+	addresses := []string{"t9"}
+	for name := range r.team.Records {
+		addresses = append(addresses, r.address(name))
+	}
+	for _, address := range addresses {
+		if regexp.MustCompile(`\b` + address + `\b`).MatchString(words(found)) {
+			t.Errorf("Progress has the address %s: %s", address, words(found))
+		}
+	}
+	// The addresses of the refused workers are in their own section, so the
+	// markers above are ones that the page has.
+	for _, name := range []string{"wf-kept", "wf-lost"} {
+		if !strings.Contains(page, r.address(name)) {
+			t.Errorf("the address of %s is on no part of the page", name)
+		}
+	}
+	for _, name := range []string{"wf-kept", "wf-lost", "wf-taken"} {
+		if !strings.Contains(found, name) {
+			t.Errorf("Progress does not name %s", name)
+		}
+	}
+
+	// The names that are shown are there as text. An item id and a holder name
+	// cannot hold markup: the log refuses it.
+	for _, name := range []string{item, holder, repo, resource, title} {
+		if !strings.Contains(words(found), name) {
+			t.Errorf("Progress does not show %q", name)
+		}
+	}
+	for _, markup := range []string{"<b>mark", "<i>mark", "<script>"} {
+		if strings.Contains(found, markup) {
+			t.Errorf("markup of a name is in the page: %s", markup)
+		}
+	}
+}
+
+// scene is the round of R4.AC4: twelve items, five open activities of which one
+// has no estimate, nine agents of which four work, one held resource, one
+// attention line, two blocking questions of 1,600 characters and an estimate of
+// the project with a range.
+func scene(t *testing.T) *progressRound {
+	t.Helper()
+	r := newProgressRound(t, "wf-orchestrator", "wf-spec", "wf-implementer", "wf-reviewer", "wf-tester",
+		"wf-second-spec", "wf-second-impl", "wf-second-rev", "wf-second-tester")
+	// Three items with a closed design and a closed implementation, integrated.
+	for i, minutes := range []int{30, 45, 90} {
+		id := fmt.Sprintf("done-%d", i+1)
+		r.add(id, "")
+		r.step(id, "design", minutes)
+		r.step(id, "implementation", minutes)
+		r.merge(id, "app")
+	}
+	for _, id := range []string{"open-1", "open-2", "open-3", "open-4", "open-5", "waiting-1", "waiting-2",
+		"later-1", "later-2"} {
+		r.add(id, "")
+	}
+	r.assign("open-1", "wf-spec", "design")
+	r.assign("open-2", "wf-second-spec", "design")
+	r.assign("open-3", "wf-implementer", "implementation")
+	r.assign("open-4", "wf-second-impl", "implementation")
+	r.assign("open-5", "wf-reviewer", "tasks")
+	r.ask(1, "waiting-1", "operator", true, strings.Repeat("Which of the two ways? ", 70)[:1600])
+	r.ask(2, "waiting-2", "assistant", true, strings.Repeat("Does the plan hold? ", 80)[:1600])
+	r.note("project estimate: 2026-12-26T18:00+01:00 to 2026-12-27T12:00+01:00, valid until 2026-12-25T12:00+01:00")
+	for _, name := range []string{"wf-spec", "wf-second-spec", "wf-implementer", "wf-second-impl"} {
+		r.report(name, "working")
+	}
+	r.now = r.clock.Add(20 * time.Minute) // clock-bound
+	r.lock("fs2-heavy", r.held(os.Getpid(), 0, 44, r.at("wt", "app", "open-3")))
+	return r
+}
+
+func TestProgressR4AC4Facts(t *testing.T) {
+	// before checks that Progress comes before every section of the panel.
+	before := func(t *testing.T, page string) {
+		t.Helper()
+		progress := strings.Index(page, `<h3>Progress</h3>`)
+		if first := strings.Index(page, `<h3>`); progress < 0 || first != progress {
+			t.Error("Progress is not the first section")
+		}
+		if !strings.Contains(page, `<span id="read">`) {
+			t.Error("the time of the reading is not on the page")
+		}
+	}
+	has := func(t *testing.T, page, name string, parts ...string) {
+		t.Helper()
+		got := facts(page)[name]
+		for _, part := range parts {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s: %q lacks %q", name, got, part)
+			}
+		}
+	}
+
+	t.Run("scene", func(t *testing.T) {
+		r := scene(t)
+		data, err := r.read(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(data.Items) != 12 || len(data.Agents) != 9 || len(data.Attention) != 1 {
+			t.Fatalf("%d items, %d agents, attention %q", len(data.Items), len(data.Agents), data.Attention)
+		}
+		page := r.page()
+		keepPage(t, "scene", page)
+		before(t, page)
+		has(t, page, "Items", "3 of 12 integrated", "0 of those delivered", "9 left")
+		has(t, page, "Round steps", "integration not started", "test not started", "verify not started")
+		has(t, page, "To answer", "for the operator: 1", "for the assistant: 2")
+		has(t, page, "Working now", "wf-spec: open-1 design", "wf-second-spec: open-2 design",
+			"wf-implementer: open-3 implementation", "wf-second-impl: open-4 implementation")
+		has(t, page, "Background", "fs2-heavy", "44 min", "open-3")
+		has(t, page, "In the way", "question 1 for the operator", "and 3 more")
+		has(t, page, "Project", "estimate of the assistant", "between 2026-12-26 17:00 and 2026-12-27 11:00",
+			"valid until 2026-12-25 11:00", "may depend on an open question")
+		rows, times := openRows(page), openTimes(page)
+		if len(rows) != 5 {
+			t.Fatalf("%d open steps", len(rows))
+		}
+		estimates := 0
+		for step, cells := range times {
+			if cells.elapsed == "" || cells.left == "" {
+				t.Errorf("%s: %+v", step, cells)
+			}
+			if strings.HasPrefix(cells.left, "about ") {
+				estimates++
+			}
+		}
+		if estimates != 4 || !strings.HasPrefix(times["open-5: tasks, open"].left, "no estimate: ") {
+			t.Errorf("%d estimates: %+v", estimates, times)
+		}
+
+		// The same scene when the estimate is no longer valid.
+		r.now = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+		page = r.page()
+		keepPage(t, "scene-no-longer-valid", page)
+		before(t, page)
+		has(t, page, "Project", "the total cannot be estimated", "validity", "No longer valid",
+			"2026-12-26 17:00", "2026-12-27 11:00")
+		if len(openRows(page)) != 5 {
+			t.Errorf("%d open steps", len(openRows(page)))
+		}
+	})
+
+	t.Run("a fuller round", func(t *testing.T) {
+		var agents []string
+		for i := range 20 {
+			agents = append(agents, fmt.Sprintf("wf-worker-%02d", i))
+		}
+		r := newProgressRound(t, agents...)
+		for i, name := range agents {
+			id := fmt.Sprintf("item-%02d", i)
+			r.add(id, "")
+			r.assign(id, name, "implementation")
+			r.report(name, "working")
+		}
+		for n := 1; n <= 30; n++ {
+			r.ask(n, "", "operator", true, strings.Repeat("Which of the two ways? ", 70)[:1600])
+		}
+		page := r.page()
+		keepPage(t, "fuller", page)
+		before(t, page)
+		numbers := make([]string, 30)
+		for i := range numbers {
+			numbers[i] = strconv.Itoa(i + 1)
+		}
+		wantFact(t, page, "To answer", "for the operator: "+strings.Join(numbers, ", "))
+		rows := openRows(page)
+		if len(rows) != 20 {
+			t.Fatalf("%d open steps", len(rows))
+		}
+		working := facts(page)["Working now"]
+		for i, name := range agents {
+			step := fmt.Sprintf("item-%02d implementation", i)
+			if !strings.Contains(working, name+": "+step) || rows[i][1] != name+", working" {
+				t.Errorf("%s is not there: %q, %q", name, working, rows[i])
+			}
+		}
+	})
+}
+
+var (
+	styleRule   = regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+	styleBlock  = regexp.MustCompile(`(?s)<style[^>]*>(.*?)</style>`)
+	ofProgress  = regexp.MustCompile(`\.progress\b|\.more\b|\.sum\b|\.now\b`)
+	styleRemark = regexp.MustCompile(`(?s)/\*.*?\*/`)
+)
+
+func TestProgressR4AC5Style(t *testing.T) {
+	long := func(n int, c string) string { return strings.Repeat(c, n) }
+	agent32, agent64 := "w"+long(31, "a"), "w"+long(63, "b")
+	item32, item64 := "i"+long(31, "c"), "i"+long(63, "d")
+	repo, title := long(200, "é"), long(200, "ü")
+
+	r := newProgressRound(t, "wf-orch", agent32, agent64, "wf-rev")
+	// The folder of the repository has its own short name: a file name cannot
+	// hold the long one.
+	for id, name := range map[string]string{item32: repo, item64: "app"} {
+		r.put("wf-orch", "item.added", id, map[string]any{"title": "Item", "kind": "feature", "feature": "feat",
+			"source": "plan", "worktrees": []any{map[string]any{"repo": name, "path": "wt/long/" + id,
+				"branch": "fs/" + id, "base": "origin/main"}}}, "")
+		r.write(r.at("wt", "long", id, ".walden", "specs", "feat", "tasks.md"), "- [ ] 1. "+title+"\n")
+	}
+	r.assign(item32, agent32, "implementation")
+	r.assign(item64, agent64, "implementation")
+	r.report(agent32, "working")
+	r.ask(1, item64, "operator", true, long(60000, "q"))
+	r.lock(long(64, "r"), r.held(os.Getpid(), 0, 44, r.at("wt", "long", item64)))
+	page := r.page()
+	keepPage(t, "long-names", page)
+	found := words(added(t, page))
+	for _, name := range []string{agent32, agent64, item32, item64, repo, title, long(64, "r")} {
+		if !strings.Contains(found, name) {
+			t.Errorf("a long name is not whole: %.40s…", name)
+		}
+	}
+
+	empty := newProgressRound(t)
+	keepPage(t, "no-item", empty.page())
+	wantFact(t, empty.page(), "Items", "the board has no item")
+	keepPage(t, "two-rounds", pageOf(t, true, r, scene(t)))
+
+	style := styleBlock.FindStringSubmatch(page)
+	if style == nil {
+		t.Fatal("no style in the page")
+	}
+	breaks := map[string]bool{}
+	rules := 0
+	for _, rule := range styleRule.FindAllStringSubmatch(styleRemark.ReplaceAllString(style[1], ""), -1) {
+		selector := strings.TrimSpace(rule[1])
+		if !ofProgress.MatchString(selector) {
+			continue
+		}
+		rules++
+		for _, declaration := range strings.Split(rule[2], ";") {
+			property, value, _ := strings.Cut(strings.TrimSpace(declaration), ":")
+			property, value = strings.TrimSpace(property), strings.TrimSpace(value)
+			switch property {
+			case "overflow", "overflow-x", "overflow-y", "text-overflow", "height", "max-height",
+				"line-clamp", "-webkit-line-clamp":
+				t.Errorf("%s hides, cuts or limits: %s:%s", selector, property, value)
+			case "white-space":
+				if value == "nowrap" || value == "pre" {
+					t.Errorf("%s keeps text on one line: %s", selector, value)
+				}
+			case "overflow-wrap":
+				if value == "anywhere" {
+					breaks[selector] = true
+				}
+			}
+		}
+	}
+	// Long words break in Progress, in the state and in the added rows.
+	for _, selector := range []string{".progress", ".now", "tr.more td"} {
+		if !breaks[selector] {
+			t.Errorf("%s does not break long words (%d rules)", selector, rules)
+		}
 	}
 }

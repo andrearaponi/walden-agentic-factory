@@ -139,7 +139,12 @@ func stepName(s status.StepRef) string {
 
 func progressRows(p *status.Progress) []progressRow {
 	if p.Damaged {
-		return []progressRow{{"Log", "a line of the event log is not valid"}}
+		return []progressRow{
+			{"Log", "a line of the event log is not valid, so everything that Progress takes from the log is unknown; " +
+				"<code>factory log verify</code> names the line"},
+			{"Working now", workingWords(p)},
+			{"Background", commandWords(p)},
+		}
 	}
 	rounds := make([]string, len(p.Rounds))
 	for i, r := range p.Rounds {
@@ -195,11 +200,15 @@ func workingWords(p *status.Progress) string {
 				steps[i] += " (" + s.State + ")"
 			}
 		}
-		held := "no open step"
-		if len(steps) > 0 {
-			held = strings.Join(steps, ", ")
+		said := a.Name
+		switch {
+		case p.Damaged: // which steps it holds is not known
+		case len(steps) == 0:
+			said += ": no open step"
+		default:
+			said += ": " + strings.Join(steps, ", ")
 		}
-		out = append(out, esc(a.Name+": "+held))
+		out = append(out, esc(said))
 	}
 	switch {
 	case p.NotKnown == 1:

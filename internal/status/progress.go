@@ -54,7 +54,9 @@ const (
 	EstimateValidityPassed = "validity passed"
 )
 
-// Progress is what the part Progress says about one round.
+// Progress is what the part Progress says about one round. With a damaged log
+// it has only what does not come from the log: the agents that work, without
+// their steps, and the background commands, without their items.
 type Progress struct {
 	// Damaged says that a complete line of the log is not valid. Nothing that
 	// this part takes from the log is known then.
@@ -249,7 +251,10 @@ type progressInput struct {
 // item in the order of the log.
 func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 	if len(in.snap.Report.Problems) > 0 {
-		return &Progress{Damaged: true}, nil
+		p := &Progress{Damaged: true, Core: in.data.Herdr, CommandsUnknown: in.data.ResourcesUnknown,
+			Commands: commands(in.files.commands, in.now)}
+		p.Working, p.NotKnown = working(in.data, nil)
+		return p, nil
 	}
 	state := in.snap.State
 	p := &Progress{Paused: state.Status == "held", Core: in.data.Herdr, CommandsUnknown: in.data.ResourcesUnknown}

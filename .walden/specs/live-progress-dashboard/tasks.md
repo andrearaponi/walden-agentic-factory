@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-24T15:09:50Z
-last_modified: 2026-12-24T15:33:28Z
+last_modified: 2026-12-24T15:37:51Z
 approved_fingerprint: sha256:98d7c0d80d384fc902fdb80d3e32c52a1a51ce33ea4de59a54bcb75043fc9e08
 source_design_approved_at: 2026-12-24T14:39:24Z
 source_design_fingerprint: sha256:2238a1af2d7e3a61783516af9b0d5905f5d6933bb464ce05639121a8f083bb14
@@ -140,7 +140,7 @@ The approved requirements hold the words and the numbers of every check, and the
       expect_output: "--- PASS: TestProgressEstimateNote ("
       covers: ["R3.AC4", "R3.AC5", "R3.AC7", "NFR3", "C5"]
 
-- [ ] 6. Hold Progress to what is small, private and honest
+- [x] 6. Hold Progress to what is small, private and honest
   - Requirements: `R4.AC1`, `R4.AC2`, `R4.AC3`, `R4.AC4`, `R4.AC5`, `NFR1`, `NFR2`, `C1`, `C3`, `C4`
   - Design: Failure Modes And Tradeoffs, Verification Plan, Testability Matrix
   - Finish the words for a damaged log and the style, and add the pages of the scenes to the tests.
