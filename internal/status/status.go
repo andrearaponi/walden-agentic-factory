@@ -527,7 +527,7 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	if opts.Progress {
 		var items []*ItemProgress
 		data.Progress, items = progressFacts(progressInput{data: data, snap: snap,
-			files: readProgressFiles(f, snap, lockDir, locks), closed: closed, now: now})
+			files: readProgressFiles(f, snap, lockDir, locks), closed: closed, now: now, zone: zone})
 		for i, item := range items {
 			data.Items[i].Progress = item
 		}

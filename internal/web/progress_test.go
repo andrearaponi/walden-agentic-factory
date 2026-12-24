@@ -1979,3 +1979,224 @@ func TestProgressR3AC6(t *testing.T) {
 		t.Errorf("the script of the page changed: %x", sum)
 	}
 }
+
+// The tests of the estimate of the project.
+
+func (r *progressRound) note(text string) {
+	r.t.Helper()
+	r.put("assistant", "note", "", nil, text)
+}
+
+// clockAt sets the clock of the events and of the reading.
+func (r *progressRound) clockAt(day, hour, minute int) {
+	r.clock = time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC)
+	r.now = r.clock
+}
+
+func (r *progressRound) readAt(day, hour, minute int) string {
+	r.t.Helper()
+	r.now = time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC)
+	return facts(r.page())["Project"]
+}
+
+// timesOf is the times that a text has.
+func timesOf(text string) []string { return shownTime.FindAllString(text, -1) }
+
+var (
+	shownTime = regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}`)
+	countdown = regexp.MustCompile(`\b\d+ (min|h|hours?|minutes?|days?)\b`)
+)
+
+func TestProgressR3AC4(t *testing.T) {
+	zone := time.FixedZone("page", 2*3600)
+	const ranged = "project estimate: 2026-12-26T18:00+01:00 to 2026-12-27T12:00+01:00, " +
+		"valid until 2026-12-25T12:00+01:00\nSECRET reasons"
+	const what = ". It is an estimate and not a measure. The end of the project is when no item is left and " +
+		"the integration, the test and the final verification have passed; the delivery comes after it"
+	const estimate = "estimate of the assistant, given 2026-12-24 15:35 and valid until 2026-12-25 13:00: " +
+		"the end of the project is between 2026-12-26 19:00 and 2026-12-27 13:00"
+
+	build := func() *progressRound {
+		r := newProgressRound(t)
+		r.zone = zone
+		closedDesigns(r, "d", 8, 12, 20)
+		r.add("open", "")
+		r.assign("open", "wf-spec", "design")
+		r.clockAt(24, 13, 35) // 14:35 in the zone of the note
+		return r
+	}
+	r := build()
+	without := openTimes(r.page())["open: design, open"]
+	r.note(ranged)
+	page := r.page()
+	wantFact(t, page, "Project", estimate+what)
+	if got := openTimes(page)["open: design, open"]; got != without || got.left == "" {
+		t.Errorf("the estimate of the activity: %+v, without the note %+v", got, without)
+	}
+	if strings.Contains(page[strings.Index(page, `<h3>Progress</h3>`):strings.Index(page, `<h3>Waiting on you</h3>`)], "SECRET") {
+		t.Error("Progress has the words of the note")
+	}
+
+	// Two readings an hour apart show the same, and nothing counts down.
+	first, second := r.readAt(24, 14, 0), r.readAt(24, 15, 0)
+	if first != second || first != estimate+what || countdown.MatchString(first) {
+		t.Errorf("readings:\n%q\n%q", first, second)
+	}
+
+	// Nothing that happens changes its times or ends it.
+	r.clockAt(24, 16, 0)
+	r.done("open", "design")
+	r.add("more", "")
+	r.ask(40, "more", "operator", true, "Which?")
+	r.hold()
+	page = r.page()
+	got := facts(page)["Project"]
+	if got != estimate+what+". It may depend on an open question. The round is paused" {
+		t.Errorf("with a question and a pause:\n%q", got)
+	}
+	if !strings.HasPrefix(facts(page)["In the way"], "question 40 for the operator is open") {
+		t.Errorf("In the way: %q", facts(page)["In the way"])
+	}
+	r.resume()
+	wantFact(t, r.page(), "Project", estimate+what+". It may depend on an open question")
+	r.answer(40)
+	wantFact(t, r.page(), "Project", estimate+what)
+
+	// A single time gives one end and no range.
+	r.note("project estimate: 2026-12-26T18:00+01:00, valid until 2026-12-25T12:00+01:00")
+	got = facts(r.page())["Project"]
+	if !strings.Contains(got, ": the end of the project is at 2026-12-26 19:00. It is an estimate") ||
+		strings.Contains(got, "between") || len(timesOf(got)) != 3 {
+		t.Errorf("a single time: %q", got)
+	}
+
+	// Late in the round.
+	r = newProgressRound(t)
+	r.add("a", "")
+	r.step("a", "implementation", 5)
+	r.merge("a", "app")
+	for _, step := range []string{"integration", "test", "verify"} {
+		r.assign("", "wf-tester", step)
+		r.done("", step)
+	}
+	r.clockAt(24, 13, 35)
+	r.note(ranged)
+	before := r.readAt(24, 13, 40)
+	r.clockAt(24, 14, 0)
+	r.step("a", "fixes", 20)
+	r.merge("a", "app")
+	if got := r.readAt(24, 14, 30); got != before {
+		t.Errorf("after a correction:\n%q\n%q", got, before)
+	}
+	r.clockAt(24, 15, 0)
+	r.note("project estimate: 2026-12-28T18:00Z, valid until 2026-12-27T12:00Z")
+	if got := r.readAt(24, 15, 1); !strings.HasPrefix(got, "estimate of the assistant, given 2026-12-24 15:00 ") {
+		t.Errorf("a new note late in the round: %q", got)
+	}
+}
+
+func TestProgressR3AC5(t *testing.T) {
+	const cannot = "the total cannot be estimated: "
+	const noted = "2026-12-24 10:00"
+	const good = "project estimate: 2026-12-26T18:00Z, valid until 2026-12-25T12:00Z"
+	check := func(r *progressRound, got, want string) {
+		r.t.Helper()
+		if got != want {
+			r.t.Errorf("Project:\n%q\nwant:\n%q", got, want)
+		}
+	}
+	fresh := func(t *testing.T, notes ...string) *progressRound {
+		t.Helper()
+		r := newProgressRound(t)
+		r.add("a", "")
+		for _, text := range notes {
+			r.note(text)
+		}
+		return r
+	}
+
+	r := fresh(t)
+	check(r, r.readAt(24, 22, 0), cannot+"there is no estimate note")
+
+	// The time of the note is there, also when it is the first one.
+	r = fresh(t, "project estimate: none")
+	check(r, r.readAt(24, 22, 0), cannot+"the last estimate note, of "+noted+", gives none")
+	r = fresh(t, good, "project estimate: none")
+	check(r, r.readAt(24, 22, 0), cannot+"the last estimate note, of "+noted+", gives none")
+
+	for _, line := range []string{
+		"project estimate: tomorrow",
+		"project estimate: 2027-02-30T18:00Z, valid until 2026-12-25T12:00Z",
+		"project estimate: 2026-12-26T18:00, valid until 2026-12-25T12:00",
+		"project estimate: 2026-12-27T12:00Z to 2026-12-26T12:00Z, valid until 2026-12-25T12:00Z",
+		"project estimate: 2026-12-26T18:00Z, valid until 2026-12-24T09:00Z",
+		"project estimate: 2026-12-26T18:00Z",
+	} {
+		r = fresh(t, good, line)
+		check(r, r.readAt(24, 22, 0), cannot+"the last estimate note, of "+noted+", is not readable")
+	}
+
+	const passedEnd = cannot + "the end that the last estimate gave has passed. No longer valid: the assistant wrote at " + noted
+	const passedValidity = cannot + "the validity of the last estimate has passed. No longer valid: the assistant wrote at " + noted
+	r = fresh(t, "project estimate: 2026-12-24T12:00Z, valid until 2026-12-30T00:00Z")
+	check(r, r.readAt(24, 22, 0), passedEnd+", valid until 2026-12-30 00:00, that the end of the project is at 2026-12-24 12:00")
+	r = fresh(t, "project estimate: 2026-12-30T12:00Z, valid until 2026-12-24T12:00Z")
+	check(r, r.readAt(24, 22, 0), passedValidity+", valid until 2026-12-24 12:00, that the end of the project is at 2026-12-30 12:00")
+	r = fresh(t, "project estimate: 2026-12-24T12:00Z, valid until 2026-12-24T11:00Z")
+	check(r, r.readAt(24, 22, 0), passedEnd+", valid until 2026-12-24 11:00, that the end of the project is at 2026-12-24 12:00")
+	// A range has passed with its later end.
+	r = fresh(t, "project estimate: 2026-12-24T12:00Z to 2026-12-30T12:00Z, valid until 2026-12-31T00:00Z")
+	if got := r.readAt(24, 22, 0); !strings.HasPrefix(got, "estimate of the assistant") {
+		t.Errorf("inside a range: %q", got)
+	}
+
+	// Current at 12:00 and no longer a minute later.
+	r = fresh(t, "project estimate: 2026-12-30T12:00Z, valid until 2026-12-24T12:00Z")
+	for _, second := range []int{0, 30} {
+		r.now = time.Date(2026, 12, 24, 12, 0, second, 0, time.UTC)
+		if got := facts(r.page())["Project"]; !strings.HasPrefix(got, "estimate of the assistant") {
+			t.Errorf("at 12:00:%02d: %q", second, got)
+		}
+	}
+	if got := r.readAt(24, 12, 1); !strings.HasPrefix(got, passedValidity) {
+		t.Errorf("at 12:01: %q", got)
+	}
+
+	// A validity that passes during a hold has passed, and stays so.
+	r = fresh(t, "project estimate: 2026-12-30T12:00Z, valid until 2026-12-24T12:00Z")
+	r.wait(60)
+	r.hold()
+	if got := r.readAt(24, 13, 0); !strings.HasPrefix(got, passedValidity) {
+		t.Errorf("in a hold: %q", got)
+	}
+	r.clockAt(24, 14, 0)
+	r.resume()
+	if got := r.readAt(24, 14, 1); !strings.HasPrefix(got, passedValidity) {
+		t.Errorf("after the resume: %q", got)
+	}
+
+	// A note written during a hold is current, with the pause next to it.
+	r = fresh(t)
+	r.hold()
+	r.note(good)
+	if got := r.readAt(24, 11, 0); !strings.HasPrefix(got, "estimate of the assistant") ||
+		!strings.HasSuffix(got, ". The round is paused") {
+		t.Errorf("written during a hold: %q", got)
+	}
+
+	// Nothing is left to estimate.
+	for _, notes := range [][]string{nil, {good}} {
+		r = fresh(t, notes...)
+		r.write(r.at("state", "closed"), "closed\n")
+		check(r, r.readAt(24, 22, 0), "the round is closed")
+		r = newProgressRound(t)
+		r.add("a", "")
+		r.step("a", "implementation", 5)
+		r.merge("a", "app")
+		r.deliver()
+		for _, text := range notes {
+			r.note(text)
+		}
+		check(r, r.readAt(24, 22, 0), "the round is delivered")
+	}
+}

@@ -48,6 +48,18 @@ To see what is open and only you can do, run `bin/factory status --for assistant
 
 Health and `bin/factory pending` can differ on the same log: Health says what holds the round and who can release it, and `pending` says what its caller still has to do. So `pending` also lists a question that does not block, the result of a diagnostic and a review that ends after a merge, and it gives a blocking question to the operator to you, because you bring it and record the answer.
 
+**Progress.** The page of `bin/factory view` begins each factory with a part Progress, taken from one reading of the round: how many items are integrated, delivered and left, where the steps of the round stand, who has a blocking question to answer, who works, which background commands hold a resource, what is known to hold up the end, and each open step with how long it has taken and, when enough earlier ones of its kind took longer, a range for the time it has left. None of it needs telemetry. An estimate is no promise. The range of a step says only what the earlier ones took, and the estimate for the whole project is yours: the page computes none. An item whose next step is not given may be held back for another one, and the page cannot tell.
+
+Give the estimate as a note of the round, in one of these three forms, a time or a range with the time until which it holds, or none:
+
+```sh
+bin/factory note --text "project estimate: 2026-12-26T18:00+01:00, valid until 2026-12-25T12:00+01:00"
+bin/factory note --text "project estimate: 2026-12-26T18:00+01:00 to 2026-12-27T12:00+01:00, valid until 2026-12-25T12:00+01:00"
+bin/factory note --text "project estimate: none"
+```
+
+The note names no item: in a note on an item the line is no estimate. Only its first line counts, and the rest of the note stays off the page. Write one during an ordinary status update, and again when it no longer holds, for example after a pause. Without one the page says that the total cannot be estimated.
+
 **An approval reads what round 0 left.** The order of a phase that the reviewer reads is: the phase in review, the reviewer's round 0, the correction of its findings, then the approval. Approve with `bin/factory approve <item> <phase>`, `--by operator` when the decision is theirs, and never with a bare `walden review approve`. The command approves requirements that have no round 0: it does not know whether a reading was due. Requirements with a risk of the plan's "Risks", or in doubt, are read first, and the others are not. The orchestrator asks you for the approval when neither it nor the writer found a risk or had a doubt, or after a round 0 that found no blocker and no major. The command approves a design or a task plan only after a round 0 that found no blocker and no major, and only the text that round 0 read, in every worktree of the item. It records the approval, answers the question that asked for it and tells the orchestrator. Commit nothing: the spec agent commits the approval.
 
 - When the command refuses, tell the orchestrator what it printed. The phase goes to the reviewer first.

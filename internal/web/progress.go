@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/status"
 )
@@ -154,6 +155,7 @@ func progressRows(p *status.Progress) []progressRow {
 	if p.InTheWay != nil {
 		rows = append(rows, progressRow{"In the way", obstacleWords(p)})
 	}
+	rows = append(rows, progressRow{"Project", projectWords(p)})
 	return rows
 }
 
@@ -238,6 +240,51 @@ func commandWords(p *status.Progress) string {
 		out[i] = esc(words + ": " + processWords[c.Process])
 	}
 	return strings.Join(out, "; ")
+}
+
+// projectWords is the estimate that the assistant gave, or why the total cannot
+// be estimated. Nothing in it is computed, and nothing counts down.
+func projectWords(p *status.Progress) string {
+	pr := p.Project
+	if pr.Over != "" {
+		return "the round is " + pr.Over
+	}
+	at := func(t time.Time) string {
+		if t.IsZero() {
+			return "a time that cannot be read"
+		}
+		return t.Format("2006-01-02 15:04")
+	}
+	end := "the end of the project is at " + at(pr.From)
+	if !pr.To.IsZero() {
+		end = "the end of the project is between " + at(pr.From) + " and " + at(pr.To)
+	}
+	const cannot = "the total cannot be estimated: "
+	switch pr.Why {
+	case status.EstimateNoNote:
+		return cannot + "there is no estimate note"
+	case status.EstimateGivesNone:
+		return cannot + "the last estimate note, of " + at(pr.Noted) + ", gives none"
+	case status.EstimateNotReadable:
+		return cannot + "the last estimate note, of " + at(pr.Noted) + ", is not readable"
+	case status.EstimateEndPassed, status.EstimateValidityPassed:
+		passed := "the end that the last estimate gave has passed"
+		if pr.Why == status.EstimateValidityPassed {
+			passed = "the validity of the last estimate has passed"
+		}
+		return cannot + passed + ". No longer valid: the assistant wrote at " + at(pr.Noted) +
+			", valid until " + at(pr.Until) + ", that " + end
+	}
+	words := "estimate of the assistant, given " + at(pr.Noted) + " and valid until " + at(pr.Until) + ": " + end +
+		". It is an estimate and not a measure. The end of the project is when no item is left and the integration, " +
+		"the test and the final verification have passed; the delivery comes after it"
+	if open := len(p.Answers.Operator) + len(p.Answers.Assistant); open > 0 {
+		words += ". It may depend on an open question"
+	}
+	if p.Paused {
+		words += ". The round is paused"
+	}
+	return words
 }
 
 // spanWords is a number of minutes as hours and minutes.

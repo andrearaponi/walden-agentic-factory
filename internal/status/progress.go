@@ -44,6 +44,16 @@ const (
 	LeftFewLonger   = "few longer"
 )
 
+// Why the round has no current project estimate. The first that applies is
+// the reason.
+const (
+	EstimateNoNote         = "no note"
+	EstimateGivesNone      = "gives none"
+	EstimateNotReadable    = "not readable"
+	EstimateEndPassed      = "end passed"
+	EstimateValidityPassed = "validity passed"
+)
+
 // Progress is what the part Progress says about one round.
 type Progress struct {
 	// Damaged says that a complete line of the log is not valid. Nothing that
@@ -67,7 +77,20 @@ type Progress struct {
 	Commands        []Command
 
 	InTheWay  *InTheWay // nil: the round is closed or delivered
+	Project   Project
 	OpenSteps []OpenStep
+}
+
+// Project is what Progress says about the whole project: the estimate of the
+// supervisor, or why there is none. Its times are in the zone of the page.
+type Project struct {
+	Over string // "closed" or "delivered": nothing is left to estimate
+	Why  string // empty when the estimate is current
+
+	// Of the last estimate note. Noted is zero when its time cannot be read.
+	// From, To and Until are set for an estimate that is given; To is the later
+	// end of a range.
+	Noted, From, To, Until time.Time
 }
 
 // Answers is the numbers of the unanswered blocking questions, by who answers.
@@ -219,6 +242,7 @@ type progressInput struct {
 	files  progressFiles
 	closed bool
 	now    time.Time
+	zone   *time.Location
 }
 
 // progressFacts decides what Progress says: about the round, and about each
@@ -294,8 +318,14 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 	}
 	p.Working, p.NotKnown = working(in.data, p.OpenSteps)
 	p.Commands = commands(in.files.commands, in.now)
-	if !in.closed && !delivered(p.Items) {
+	switch {
+	case in.closed:
+		p.Project.Over = "closed"
+	case delivered(p.Items):
+		p.Project.Over = "delivered"
+	default:
 		p.InTheWay = inTheWay(state, moves, items, p)
+		p.Project = project(in.snap.Events, in.now, in.zone)
 	}
 	return p, items
 }
@@ -335,6 +365,34 @@ func openSteps(d *Data, state *board.State, now time.Time) []OpenStep {
 		if t := state.RoundSteps[name]; t != nil && t.Step != nil {
 			add("", t.Step)
 		}
+	}
+	return out
+}
+
+// project reads the last estimate note and compares it with the reading, in
+// whole minutes.
+func project(events []board.Event, now time.Time, zone *time.Location) Project {
+	note, found := round.LastProjectEstimate(events)
+	if !found {
+		return Project{Why: EstimateNoNote}
+	}
+	in := func(t time.Time) time.Time {
+		if t.IsZero() {
+			return t
+		}
+		return t.In(zone)
+	}
+	out := Project{Noted: in(note.Noted), From: in(note.From), To: in(note.To), Until: in(note.Until)}
+	reading := now.Truncate(time.Minute)
+	switch {
+	case note.Kind == round.EstimateNone:
+		out.Why = EstimateGivesNone
+	case note.Kind != round.EstimateGiven:
+		out.Why = EstimateNotReadable
+	case reading.After(note.End()):
+		out.Why = EstimateEndPassed
+	case reading.After(note.Until):
+		out.Why = EstimateValidityPassed
 	}
 	return out
 }
