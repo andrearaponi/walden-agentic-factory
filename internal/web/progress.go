@@ -17,10 +17,13 @@ const checkMark = ` <span aria-hidden="true">✓</span>`
 // progressRow is one fact about the round. Its words are escaped already.
 type progressRow struct{ name, words string }
 
-func renderProgress(p *status.Progress) string {
+func renderProgress(panel string, p *status.Progress) string {
 	var b strings.Builder
 	b.WriteString(`<section class="block wide progress"><h3>Progress</h3><dl class="facts">`)
 	for _, row := range progressRows(p) {
+		if row.name == "Round steps" && len(p.RoundSums) > 0 {
+			row.words += renderDetails(panel+"-steps", "details of the round steps", sumLines(p.RoundSums))
+		}
 		fmt.Fprintf(&b, `<div><dt>%s</dt><dd>%s</dd></div>`, row.name, row.words)
 	}
 	b.WriteString(`</dl>`)
@@ -37,18 +40,93 @@ func renderOpenSteps(steps []status.OpenStep) string {
 		return `<p class="none">No step is open.</p>`
 	}
 	var b strings.Builder
-	b.WriteString(`<table><caption>Open steps</caption><thead><tr><th scope="col">Step and item</th>` +
-		`<th scope="col">Holder and state</th></tr></thead><tbody>`)
+	fmt.Fprintf(&b, `<table><caption>Open steps</caption><thead><tr><th scope="col">Step and item</th>`+
+		`<th scope="col">Holder and state</th><th scope="col">Elapsed</th><th scope="col">%s</th></tr></thead><tbody>`, leftHead)
 	for _, s := range steps {
 		of := "round"
 		if s.Item != "" {
 			of = s.Item
 		}
-		fmt.Fprintf(&b, `<tr><td data-label="Step"><b>%s</b>: %s, %s</td><td data-label="Holder">%s, %s</td></tr>`,
-			esc(of), esc(stepName(s.StepRef)), esc(s.State), esc(s.Holder), esc(s.Holding))
+		fmt.Fprintf(&b, `<tr><td data-label="Step"><b>%s</b>: %s, %s</td><td data-label="Holder">%s, %s</td>`+
+			`<td data-label="Elapsed">%s</td><td data-label="%s">%s</td></tr>`,
+			esc(of), esc(stepName(s.StepRef)), esc(s.State), esc(s.Holder), esc(s.Holding),
+			elapsedWords(s), leftHead, esc(leftWords(s)))
 	}
 	b.WriteString(`</tbody></table>`)
 	return b.String()
+}
+
+// leftHead says on what condition an estimate of the time left holds.
+const leftHead = "Time left, if it goes on like the earlier ones"
+
+func elapsedWords(s status.OpenStep) string {
+	switch {
+	case !s.Timed:
+		return "unknown"
+	case s.Wait > 0:
+		return spanWords(s.Elapsed) + ", of which " + spanWords(s.Wait) + " recorded wait"
+	}
+	return spanWords(s.Elapsed)
+}
+
+// leftWords is the estimate with its whole range and the number of cases, or
+// why there is none.
+func leftWords(s status.OpenStep) string {
+	l := s.Left
+	switch l.Why {
+	case status.LeftRoundClosed:
+		return "no estimate: the round is closed"
+	case status.LeftRoundPaused:
+		return "no estimate: the round is paused"
+	case status.LeftStopped:
+		return "no estimate: the step is " + s.State
+	case status.LeftNoTime:
+		return "no estimate: a time in the log cannot be read"
+	case status.LeftTooFew:
+		return fmt.Sprintf("no estimate: too few earlier ones, %d closed", l.Closed)
+	case status.LeftLongest:
+		return fmt.Sprintf("no estimate: it has taken longer than all of %d earlier ones", l.Closed)
+	case status.LeftFewLonger:
+		return fmt.Sprintf("no estimate: only %d of %d earlier ones took longer than this", l.Longer, l.Closed)
+	}
+	low, high := spanWords(l.Low), spanWords(l.High)
+	if l.High < 60 {
+		low, high = strconv.Itoa(l.Low), strconv.Itoa(l.High)
+	}
+	return fmt.Sprintf("about %s left, %s to %s (estimate from %d)", spanWords(l.Mid), low, high, l.Longer)
+}
+
+// sumLines is one line for each kind of step, with its number, elapsed time and
+// recorded wait.
+func sumLines(sums []status.KindSum) []string {
+	out := make([]string, len(sums))
+	for i, s := range sums {
+		kind := stepName(status.StepRef{Step: s.Kind, On: s.On})
+		times := "1 time"
+		if s.Times > 1 {
+			times = fmt.Sprintf("%d times", s.Times)
+		}
+		took := "time unknown"
+		if s.Timed {
+			took = spanWords(s.Elapsed)
+			if s.Wait > 0 {
+				took += ", of which " + spanWords(s.Wait) + " of recorded wait"
+			}
+		}
+		if s.Open {
+			took += " so far, one still open"
+		}
+		out[i] = esc(kind + ": " + times + ", " + took)
+	}
+	return out
+}
+
+// renderDetails is a detail that is closed when the page arrives. The script of
+// the page opens again, by id, the ones that were open before a refresh. The
+// summary and the lines are escaped already.
+func renderDetails(id, summary string, lines []string) string {
+	return `<details id="` + id + `"><summary class="sum">` + summary + `</summary><p>` +
+		strings.Join(lines, `</p><p>`) + `</p></details>`
 }
 
 func stepName(s status.StepRef) string {
@@ -245,7 +323,7 @@ func renderItemState(p *status.ItemProgress) string {
 }
 
 // renderItemMore is the second row of an item, or nothing when it has no fact.
-func renderItemMore(kind string, it status.Item) string {
+func renderItemMore(kind, id string, it status.Item) string {
 	p := it.Progress
 	if p == nil {
 		return ""
@@ -273,14 +351,39 @@ func renderItemMore(kind string, it status.Item) string {
 	if p.Rest != "" {
 		lines = append(lines, "nobody is named: the round is "+esc(p.Rest))
 	}
-	if len(lines) == 0 {
+	var body string
+	if len(lines) > 0 {
+		body = `<p>` + strings.Join(lines, `</p><p>`) + `</p>`
+	}
+	if detail := itemDetail(p); len(detail) > 0 {
+		body += renderDetails(id, "details of "+esc(it.Item), detail)
+	}
+	if body == "" {
 		return ""
 	}
 	class := "more"
 	if kind == "over" {
 		class += " over"
 	}
-	return `<tr class="` + class + `"><td colspan="5"><p>` + strings.Join(lines, `</p><p>`) + `</p></td></tr>`
+	return `<tr class="` + class + `"><td colspan="5">` + body + `</td></tr>`
+}
+
+// itemDetail is the sums of an item, its last result and its task titles.
+func itemDetail(p *status.ItemProgress) []string {
+	out := sumLines(p.Sums)
+	if p.Result != "" {
+		out = append(out, "last result: "+esc(p.Result))
+	}
+	for _, doc := range p.Tasks {
+		for _, t := range doc.Tasks {
+			box := "not checked"
+			if t.Checked {
+				box = "checked"
+			}
+			out = append(out, esc("task in "+doc.Repo+": "+t.Title+" ("+box+")"))
+		}
+	}
+	return out
 }
 
 func taskWords(t status.TaskCount) string {

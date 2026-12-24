@@ -33,6 +33,17 @@ const (
 	ProcessUnknown = "unknown" // neither is found
 )
 
+// Why an open step has no estimate of the time left.
+const (
+	LeftRoundClosed = "round closed"
+	LeftRoundPaused = "round paused"
+	LeftStopped     = "step stopped" // blocked or paused, as its state says
+	LeftNoTime      = "time unknown"
+	LeftTooFew      = "too few closed"
+	LeftLongest     = "longer than all"
+	LeftFewLonger   = "few longer"
+)
+
 // Progress is what the part Progress says about one round.
 type Progress struct {
 	// Damaged says that a complete line of the log is not valid. Nothing that
@@ -42,6 +53,9 @@ type Progress struct {
 	Items  ProgressCounts
 	Rounds []RoundStep // integration, test and verify
 	Paused bool        // the round is held
+
+	// RoundSums has a sum for each step of the round that was ever given.
+	RoundSums []KindSum
 
 	Answers Answers
 
@@ -77,6 +91,29 @@ type AgentWork struct {
 type OpenStep struct {
 	StepRef
 	Holder, Holding string
+
+	Timed         bool // the times of its activity could be read
+	Elapsed, Wait int  // in minutes
+	Left          TimeLeft
+}
+
+// TimeLeft is an estimate of the minutes that an open activity has left, if it
+// goes on like the earlier ones of its kind, or why there is none.
+type TimeLeft struct {
+	Why            string // empty when there is an estimate
+	Low, Mid, High int
+	Longer, Closed int // the earlier ones that took longer, and all closed ones
+}
+
+// KindSum is the activities of one kind of step of an item or of the round. It
+// never sums the steps of several items.
+type KindSum struct {
+	Kind          string // the step, and for a review step what it reads
+	On            string
+	Times         int
+	Open          bool // one of them is open
+	Timed         bool // the times of all of them could be read
+	Elapsed, Wait int  // in minutes, from the sums of the exact times
 }
 
 // Command is a command of this factory that holds an exclusive resource.
@@ -140,6 +177,9 @@ type ItemProgress struct {
 	Review     *CodeReview // nil: no implementation and no code review yet
 	Tasks      []TaskCount // one for each repository whose task document is read
 	LastResult string      // when the next step is not given
+
+	Sums   []KindSum // the activities, by kind
+	Result string    // the last result
 
 	// Movers is who can move an item on that does not move by itself, and Rest
 	// says why nobody is named: paused or closed.
@@ -208,8 +248,9 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 			asked[q.Item] = true
 		}
 	}
-	history := map[string][]round.Activity{}
-	for _, a := range round.Activities(in.snap.Events, state) {
+	activities := round.Activities(in.snap.Events, state)
+	history := map[string][]round.Activity{} // by item, the round under ""
+	for _, a := range activities {
 		history[a.Item] = append(history[a.Item], a)
 	}
 
@@ -221,8 +262,12 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 		for _, doc := range in.files.tasks[it.ID] {
 			ip.Tasks = append(ip.Tasks, taskCount(doc))
 		}
+		ip.Sums = kindSums(history[it.ID], in.now)
+		if round.LastResult(it) != nil {
+			ip.Result = resultWords(it, in.now)
+		}
 		if ip.State == stateNextStep {
-			ip.LastResult = resultWords(it, in.now)
+			ip.LastResult = ip.Result
 		}
 		if !ip.Done && !it.Dropped && !moving(in.data, it, asked[it.ID]) {
 			if rest != "" {
@@ -239,7 +284,14 @@ func progressFacts(in progressInput) (*Progress, []*ItemProgress) {
 		p.Rounds = append(p.Rounds, RoundStep{Step: name, State: roundStepState(state.RoundSteps[name], in.now)})
 	}
 	p.Answers = answers(state)
+	for _, name := range board.RoundStepNames() {
+		given := slices.DeleteFunc(slices.Clone(history[""]), func(a round.Activity) bool { return a.Step != name })
+		p.RoundSums = append(p.RoundSums, kindSums(given, in.now)...)
+	}
 	p.OpenSteps = openSteps(in.data, state, in.now)
+	for i := range p.OpenSteps {
+		timeStep(&p.OpenSteps[i], activities, rest, in.now)
+	}
 	p.Working, p.NotKnown = working(in.data, p.OpenSteps)
 	p.Commands = commands(in.files.commands, in.now)
 	if !in.closed && !delivered(p.Items) {
@@ -283,6 +335,86 @@ func openSteps(d *Data, state *board.State, now time.Time) []OpenStep {
 		if t := state.RoundSteps[name]; t != nil && t.Step != nil {
 			add("", t.Step)
 		}
+	}
+	return out
+}
+
+// timeStep writes into s how long its activity has taken and what it has left.
+// rest is why the round is at rest, or empty.
+func timeStep(s *OpenStep, activities []round.Activity, rest string, now time.Time) {
+	i := slices.IndexFunc(activities, func(a round.Activity) bool {
+		return a.Open && a.Item == s.Item && a.Step == s.Step
+	})
+	var times round.ActivityTimes
+	if i >= 0 {
+		times, s.Timed = activities[i].Times(now)
+	}
+	if s.Timed {
+		s.Elapsed, s.Wait = int(times.Elapsed/time.Minute), int(times.Wait/time.Minute)
+	}
+	switch {
+	case rest == "closed":
+		s.Left.Why = LeftRoundClosed
+	case rest != "":
+		s.Left.Why = LeftRoundPaused
+	case s.State != "open":
+		s.Left.Why = LeftStopped
+	case !s.Timed:
+		s.Left.Why = LeftNoTime
+	default:
+		s.Left = timeLeft(activities[i], times.Net, activities, now)
+	}
+}
+
+// timeLeft compares the open activity with the closed ones of its kind.
+func timeLeft(open round.Activity, net time.Duration, activities []round.Activity, now time.Time) TimeLeft {
+	var earlier []time.Duration
+	for _, a := range activities {
+		if a.Closed && a.Step == open.Step && a.On == open.On {
+			if t, ok := a.Times(now); ok {
+				earlier = append(earlier, t.Net)
+			}
+		}
+	}
+	e := round.Remaining(net, earlier)
+	out := TimeLeft{Low: e.Low, Mid: e.Mid, High: e.High, Longer: e.Longer, Closed: e.Closed}
+	switch {
+	case e.Closed < 3:
+		out.Why = LeftTooFew
+	case e.Longer == 0:
+		out.Why = LeftLongest
+	case e.Longer < 3:
+		out.Why = LeftFewLonger
+	}
+	return out
+}
+
+// kindSums sums the activities by their kind, in the order in which each kind
+// was first given.
+func kindSums(activities []round.Activity, now time.Time) []KindSum {
+	type sum struct {
+		KindSum
+		elapsed, wait time.Duration
+	}
+	var found []*sum
+	for _, a := range activities {
+		i := slices.IndexFunc(found, func(s *sum) bool { return s.Kind == a.Step && s.On == a.On })
+		if i < 0 {
+			i = len(found)
+			found = append(found, &sum{KindSum: KindSum{Kind: a.Step, On: a.On, Timed: true}})
+		}
+		s := found[i]
+		s.Times++
+		s.Open = s.Open || a.Open
+		t, ok := a.Times(now)
+		s.Timed = s.Timed && ok
+		s.elapsed += t.Elapsed
+		s.wait += t.Wait
+	}
+	out := make([]KindSum, len(found))
+	for i, s := range found {
+		s.Elapsed, s.Wait = int(s.elapsed/time.Minute), int(s.wait/time.Minute)
+		out[i] = s.KindSum
 	}
 	return out
 }
@@ -501,7 +633,11 @@ func taskCount(doc taskDoc) TaskCount {
 		}
 	}
 	for _, t := range doc.tasks {
-		out.Tasks = append(out.Tasks, Task{Title: t.number + " " + t.title, Checked: t.checked})
+		number := t.number
+		if !strings.Contains(number, ".") {
+			number += "."
+		}
+		out.Tasks = append(out.Tasks, Task{Title: number + " " + t.title, Checked: t.checked})
 		if parents[t.number] {
 			continue
 		}

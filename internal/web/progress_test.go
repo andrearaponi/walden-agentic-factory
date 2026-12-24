@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -366,7 +368,8 @@ var factRow = regexp.MustCompile(`(?s)<div><dt>(.*?)</dt><dd>(.*?)</dd></div>`)
 // facts is the rows of Progress, by their names, without tags.
 func facts(page string) map[string]string {
 	out := map[string]string{}
-	for _, m := range factRow.FindAllStringSubmatch(progressSection(page), -1) {
+	// A detail has lines of its own.
+	for _, m := range factRow.FindAllStringSubmatch(detailsElement.ReplaceAllString(progressSection(page), ""), -1) {
 		out[words(m[1])] = words(m[2])
 	}
 	return out
@@ -981,7 +984,8 @@ func openRows(page string) [][2]string {
 }
 
 var (
-	openRow   = regexp.MustCompile(`(?s)<tr><td data-label="Step">(.*?)</td><td data-label="Holder">(.*?)</td>`)
+	openRow = regexp.MustCompile(`(?s)<tr><td data-label="Step">(.*?)</td><td data-label="Holder">(.*?)</td>` +
+		`<td data-label="Elapsed">(.*?)</td><td data-label="(.*?)">(.*?)</td></tr>`)
 	agentSaid = regexp.MustCompile(`(?s)<li class="[^"]*"><b>(.*?)</b> <span>.*?</span> <span class="st">(.*?)</span></li>`)
 )
 
@@ -1568,5 +1572,410 @@ func TestProgressR3AC7(t *testing.T) {
 	r.write(r.at("state", "closed"), "closed\n")
 	if got, there := facts(r.page())["In the way"]; there {
 		t.Errorf("closed: %q", got)
+	}
+}
+
+// The tests of the times, the estimates and the details.
+
+// openTime is the time cells of an open step, and the label of the second.
+type openTime struct{ elapsed, label, left string }
+
+// openTimes is the time cells of the table of open steps, by step.
+func openTimes(page string) map[string]openTime {
+	out := map[string]openTime{}
+	for _, m := range openRow.FindAllStringSubmatch(progressSection(page), -1) {
+		out[words(m[1])] = openTime{elapsed: words(m[3]), label: words(m[4]), left: words(m[5])}
+	}
+	return out
+}
+
+func (r *progressRound) hold() {
+	r.t.Helper()
+	r.put("assistant", "round.hold", "", nil, "a pause")
+}
+
+func (r *progressRound) resume() {
+	r.t.Helper()
+	r.put("assistant", "round.resume", "", nil, "")
+}
+
+const columnHead = "Time left, if it goes on like the earlier ones"
+
+var notElapsed = regexp.MustCompile(`(?i)\b(work|worked|working|active|cpu)\b`)
+
+func TestProgressR3AC1(t *testing.T) {
+	check := func(r *progressRound, after int, step, elapsed string) {
+		t.Helper()
+		r.now = progressStart.Add(time.Duration(after) * time.Minute) // clock-bound
+		page := r.page()
+		got := openTimes(page)[step]
+		if got.elapsed != elapsed {
+			t.Errorf("%s: elapsed %q, want %q", step, got.elapsed, elapsed)
+		}
+		if cells := got.elapsed + " " + got.left; notElapsed.MatchString(cells) {
+			t.Errorf("%s: the time cells say %q", step, cells)
+		}
+		for _, head := range []string{`<th scope="col">Elapsed</th>`, `<th scope="col">` + columnHead + `</th>`,
+			`data-label="Elapsed"`, `data-label="` + columnHead + `"`} {
+			if !strings.Contains(progressSection(page), head) {
+				t.Errorf("no %s", head)
+			}
+		}
+	}
+
+	r := newProgressRound(t)
+	r.add("a", "")
+	r.assign("a", "wf-impl", "implementation")
+	r.wait(20)
+	r.hold()
+	r.wait(44)
+	r.resume()
+	check(r, 90, "a: implementation, open", "1 h 30 min, of which 44 min recorded wait")
+
+	// Blocked at 10:10, given again at 10:25, held from 10:20 to 10:40.
+	r = newProgressRound(t)
+	r.add("a", "")
+	r.assign("a", "wf-impl", "implementation")
+	r.wait(10)
+	r.block("a", "implementation", "no tool")
+	r.wait(10)
+	r.hold()
+	r.wait(5)
+	r.assign("a", "wf-impl", "implementation")
+	r.wait(15)
+	r.resume()
+	check(r, 60, "a: implementation, open", "1 h, of which 30 min recorded wait")
+
+	// A step of the round stands with its holder and the state from Core.
+	r = newProgressRound(t)
+	r.assign("", "wf-tester", "verify")
+	r.wait(10)
+	r.hold()
+	r.wait(5)
+	r.resume()
+	r.report("wf-tester", "working")
+	check(r, 40, "round: verify, open", "40 min, of which 5 min recorded wait")
+	wantOpen(t, r.page(), [2]string{"round: verify, open", "wf-tester, working"})
+
+	// Without a wait none is shown.
+	r = newProgressRound(t)
+	r.add("a", "")
+	r.assign("a", "wf-spec", "design")
+	check(r, 25, "a: design, open", "25 min")
+}
+
+// closedDesigns closes a design of so many net minutes, each on its own item.
+func closedDesigns(r *progressRound, prefix string, minutes ...int) {
+	r.t.Helper()
+	for i, m := range minutes {
+		id := fmt.Sprintf("%s%d", prefix, i)
+		r.add(id, "")
+		r.step(id, "design", m)
+	}
+}
+
+func TestProgressR3AC2(t *testing.T) {
+	left := func(r *progressRound, step, want string) {
+		t.Helper()
+		got := openTimes(r.page())[step]
+		if got.left != want || got.label != columnHead {
+			t.Errorf("%s: %q under %q, want %q", step, got.left, got.label, want)
+		}
+	}
+	after := func(r *progressRound, minutes int) {
+		r.now = r.clock.Add(time.Duration(minutes) * time.Minute) // clock-bound
+	}
+	const (
+		first  = "about 15 min left, 2 to 40 (estimate from 4)"
+		second = "about 18 min left, 8 to 38 (estimate from 3)"
+		step   = "open: design, open"
+	)
+
+	r := newProgressRound(t)
+	closedDesigns(r, "d", 8, 12, 20, 30, 50)
+	r.add("open", "")
+	r.assign("open", "wf-spec", "design")
+	after(r, 10)
+	left(r, step, first)
+	after(r, 12)
+	left(r, step, second)
+
+	// Other steps, a question and the state of the holder change nothing.
+	r = newProgressRound(t)
+	closedDesigns(r, "d", 8, 12, 20, 30, 50)
+	for _, on := range []string{"design", "requirements"} {
+		r.add("r-"+on, "")
+		r.assign("r-"+on, "wf-rev", "round0", on)
+		r.wait(100)
+		r.review("r-"+on, 0, on, nil)
+	}
+	r.add("open", "")
+	r.assign("open", "wf-spec", "design")
+	r.ask(1, "open", "operator", true, "Which?")
+	after(r, 10)
+	for _, word := range []string{"idle", "working", "unknown"} {
+		r.report("wf-spec", word)
+		left(r, step, first)
+	}
+	r.change("wf-spec", func(x *herdr.Terminal) { x.Reason = "signaled" })
+	left(r, step, first)
+
+	// A hold of an hour during the open one changes none of the numbers.
+	r = newProgressRound(t)
+	closedDesigns(r, "d", 8, 12, 20, 30, 50)
+	r.add("open", "")
+	r.assign("open", "wf-spec", "design")
+	r.wait(5)
+	r.hold()
+	r.wait(60)
+	r.resume()
+	after(r, 5)
+	left(r, step, first)
+	after(r, 7)
+	left(r, step, second)
+
+	// A middle that is not whole is rounded down.
+	r = newProgressRound(t)
+	closedDesigns(r, "d", 8, 12, 21, 30, 50)
+	r.add("open", "")
+	r.assign("open", "wf-spec", "design")
+	after(r, 10)
+	left(r, step, first)
+
+	// A round0 is compared with those that read the same, and only those.
+	r = newProgressRound(t)
+	n := 0
+	round0 := func(on string, minutes int) {
+		n++
+		id := fmt.Sprintf("r%d", n)
+		r.add(id, "")
+		r.assign(id, "wf-rev", "round0", on)
+		r.wait(minutes)
+		r.review(id, 0, on, nil)
+	}
+	for _, m := range []int{30, 40, 50} {
+		round0("design", m)
+		round0("requirements", 200)
+	}
+	r.add("open", "")
+	r.assign("open", "wf-rev", "round0", "design")
+	after(r, 10)
+	left(r, "open: round0 of design, open", "about 30 min left, 20 to 40 (estimate from 3)")
+
+	// An integration has the earlier integrations, and no other step.
+	r = newProgressRound(t)
+	for _, m := range []int{70, 90, 190} {
+		r.assign("", "wf-orch", "integration")
+		r.wait(m)
+		r.done("", "integration")
+		r.assign("", "wf-tester", "test")
+		r.wait(500)
+		r.done("", "test")
+	}
+	r.assign("", "wf-orch", "integration")
+	after(r, 10)
+	left(r, "round: integration, open", "about 1 h 20 min left, 1 h to 3 h (estimate from 3)")
+}
+
+func TestProgressR3AC3(t *testing.T) {
+	var numberLeft = regexp.MustCompile(`about|\bmin left\b|estimate from`)
+	for _, c := range []struct {
+		name  string
+		setup func(*progressRound)
+		net   int // minutes of the open design at the reading
+		want  string
+	}{
+		{"closed twice", func(r *progressRound) { closedDesigns(r, "d", 20, 30) }, 10,
+			"no estimate: too few earlier ones, 2 closed"},
+		{"longer than all", func(r *progressRound) {
+			closedDesigns(r, "d", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+		}, 40, "no estimate: it has taken longer than all of 12 earlier ones"},
+		{"two of 12 still longer", func(r *progressRound) {
+			closedDesigns(r, "d", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 60, 70)
+		}, 40, "no estimate: only 2 of 12 earlier ones took longer than this"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			c.setup(r)
+			r.add("open", "")
+			r.assign("open", "wf-spec", "design")
+			r.now = r.clock.Add(time.Duration(c.net) * time.Minute) // clock-bound
+			got := openTimes(r.page())["open: design, open"].left
+			if got != c.want || numberLeft.MatchString(got) {
+				t.Errorf("%q, want %q", got, c.want)
+			}
+		})
+	}
+
+	// Every way of being held up is named, also where there would be a number.
+	for _, c := range []struct {
+		name, step, want string
+		stop             func(*progressRound)
+	}{
+		{"blocked", "open: design, blocked", "no estimate: the step is blocked",
+			func(r *progressRound) { r.block("open", "design", "no tool") }},
+		{"paused", "open: design, paused", "no estimate: the step is paused",
+			func(r *progressRound) { r.put("wf-spec", "step.paused", "open", map[string]any{"step": "design"}, "") }},
+		{"held", "open: design, open", "no estimate: the round is paused", (*progressRound).hold},
+		{"closed", "open: design, open", "no estimate: the round is closed",
+			func(r *progressRound) { r.write(r.at("state", "closed"), "closed\n") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newProgressRound(t)
+			closedDesigns(r, "d", 30, 40, 50)
+			r.add("open", "")
+			r.assign("open", "wf-spec", "design")
+			r.wait(5)
+			c.stop(r)
+			r.now = r.clock
+			got := openTimes(r.page())[c.step]
+			if got.left != c.want || numberLeft.MatchString(got.left) {
+				t.Errorf("%q, want %q", got.left, c.want)
+			}
+		})
+	}
+}
+
+// detailsOf is the lines of each detail of the page whose id is of Progress or
+// of an item, with its summary first, by id. The ids come in the order of the
+// page.
+func detailsOf(t *testing.T, page string) (map[string][]string, []string) {
+	t.Helper()
+	out := map[string][]string{}
+	var order []string
+	for _, m := range detailBlock.FindAllStringSubmatch(page, -1) {
+		id, body := m[1], m[2]
+		if !strings.HasSuffix(id, "-steps") && !strings.Contains(id, "-item-") {
+			continue
+		}
+		if _, twice := out[id]; twice {
+			t.Errorf("the id %s is there twice", id)
+		}
+		summary, rest, _ := strings.Cut(body, `</summary>`)
+		lines := []string{words(summary)}
+		for _, l := range moreLine.FindAllStringSubmatch(rest, -1) {
+			lines = append(lines, words(l[1]))
+		}
+		out[id], order = lines, append(order, id)
+	}
+	return out, order
+}
+
+var detailBlock = regexp.MustCompile(`(?s)<details id="([^"]*)"[^>]*><summary[^>]*>(.*?)</details>`)
+
+// scriptOfToday is the hash of the script of the page before Progress.
+const scriptOfToday = "16add0c5dc1c3ba789fcb6a69b122403d413acf4cdfd0a9dd37d7718d9bb7696"
+
+func TestProgressR3AC6(t *testing.T) {
+	r := newProgressRound(t)
+	r.add("a", "feat")
+	r.add("b", "")
+	r.add("new", "")
+	r.write(r.taskPath("app", "a", "feat"), taskList(1, 2))
+	// Two round0 on design of 20 and 25 minutes, the second with 5 of hold.
+	r.assign("a", "wf-rev", "round0", "design")
+	r.wait(20)
+	r.review("a", 0, "design", nil)
+	r.assign("a", "wf-rev", "round0", "design")
+	r.wait(10)
+	r.hold()
+	r.wait(5)
+	r.resume()
+	r.wait(10)
+	r.review("a", 0, "design", nil)
+	r.assign("a", "wf-impl", "implementation")
+	r.wait(3)
+	r.step("b", "design", 7)
+
+	want := []string{"details of a",
+		"round0 of design: 2 times, 45 min, of which 5 min of recorded wait",
+		"implementation: 1 time, 10 min so far, one still open",
+		"last result: round0 closed 10 min ago",
+		"task in app: 1. Task 1 (checked)",
+		"task in app: 2. Task 2 (not checked)"}
+	r.now = r.clock
+	first := r.page()
+	found, order := detailsOf(t, first)
+	got := found["f0-item-0"]
+	if !slices.Equal(got, want) {
+		t.Errorf("the detail of a:\n%q\nwant:\n%q", got, want)
+	}
+	if b := found["f0-item-1"]; len(b) < 2 || b[0] != "details of b" || b[1] != "design: 1 time, 7 min" {
+		t.Errorf("the detail of b: %q", found["f0-item-1"])
+	}
+	if !slices.Equal(order, []string{"f0-item-0", "f0-item-1"}) {
+		t.Errorf("details %q: an item without an activity has none, nor has a round without a step", order)
+	}
+
+	// The round steps, never summed together.
+	r.assign("", "wf-orch", "integration")
+	r.wait(30)
+	r.done("", "integration")
+	r.assign("", "wf-rev", "integration")
+	r.wait(10)
+	r.hold()
+	r.wait(10)
+	r.resume()
+	r.wait(20)
+	r.review("", 1, "code", nil)
+	r.assign("", "wf-tester", "test")
+	r.wait(90)
+	r.done("", "test")
+	found, _ = detailsOf(t, r.page())
+	if steps := found["f0-steps"]; len(steps) != 3 {
+		t.Errorf("a step never given has a line: %q", steps)
+	}
+	r.assign("", "wf-tester", "verify")
+	r.wait(20)
+	r.now = r.clock
+	second := r.page()
+	found, _ = detailsOf(t, second)
+	wantSteps := []string{"details of the round steps",
+		"integration: 2 times, 1 h 10 min, of which 10 min of recorded wait",
+		"test: 1 time, 1 h 30 min",
+		"verify: 1 time, 20 min so far, one still open"}
+	if !slices.Equal(found["f0-steps"], wantSteps) {
+		t.Errorf("the round steps:\n%q\nwant:\n%q", found["f0-steps"], wantSteps)
+	}
+
+	// Every detail is closed as the page is sent.
+	if strings.Contains(first, "<details open") || regexp.MustCompile(`<details[^>]*\sopen[\s>=]`).MatchString(second) {
+		t.Error("a detail is open in the page")
+	}
+
+	// One more item, and another item that changed its step: the rows stand in
+	// another order and each id stays with its item.
+	_, before := detailsOf(t, second)
+	r.add("later", "")
+	r.step("later", "design", 2)
+	r.assign("b", "wf-rev", "review", "code")
+	r.report("wf-rev", "working")
+	r.now = r.clock
+	third := r.page()
+	found, after := detailsOf(t, third)
+	for id, item := range map[string]string{"f0-item-0": "a", "f0-item-1": "b", "f0-item-3": "later"} {
+		if len(found[id]) == 0 || found[id][0] != "details of "+item {
+			t.Errorf("%s: %q, want the detail of %s", id, found[id], item)
+		}
+	}
+	items := func(ids []string) []string {
+		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !strings.Contains(id, "-item-") })
+	}
+	if slices.Equal(items(before), items(after)[:len(items(before))]) {
+		t.Fatalf("the rows stand in the same order: %q, %q", before, after)
+	}
+
+	// Two rounds on one page share no id.
+	other := newProgressRound(t)
+	other.add("a", "")
+	other.step("a", "design", 4)
+	other.assign("", "wf-orch", "integration")
+	both, _ := detailsOf(t, pageOf(t, true, r, other))
+	if both["f1-item-0"] == nil || both["f1-steps"] == nil || both["f0-item-0"] == nil || both["f0-steps"] == nil {
+		t.Errorf("the ids of two rounds: %v", both)
+	}
+
+	if sum := sha256.Sum256([]byte(Script)); hex.EncodeToString(sum[:]) != scriptOfToday {
+		t.Errorf("the script of the page changed: %x", sum)
 	}
 }

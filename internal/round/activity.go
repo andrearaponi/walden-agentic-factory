@@ -241,3 +241,33 @@ func (a Activity) Times(now time.Time) (ActivityTimes, bool) {
 	out.Net = out.Elapsed - out.Wait
 	return out, true
 }
+
+// Estimate is what the closed activities of a kind say about the time that an
+// open one of that kind has left. There is one when at least three of them took
+// longer than it has so far.
+type Estimate struct {
+	Closed         int // the closed activities of the kind
+	Longer         int // those that took longer than the open one so far
+	Low, Mid, High int // the minutes by which they took longer
+}
+
+// Remaining compares whole minutes, rounded down, so an estimate is never less
+// than a minute. net is the net time of the open activity and earlier those of
+// the closed ones of its kind.
+func Remaining(net time.Duration, earlier []time.Duration) Estimate {
+	soFar := int(net / time.Minute)
+	var left []int
+	for _, d := range earlier {
+		if minutes := int(d / time.Minute); minutes > soFar {
+			left = append(left, minutes-soFar)
+		}
+	}
+	out := Estimate{Closed: len(earlier), Longer: len(left)}
+	if len(left) < 3 {
+		return out
+	}
+	slices.Sort(left)
+	out.Low, out.High = left[0], left[len(left)-1]
+	out.Mid = (left[(len(left)-1)/2] + left[len(left)/2]) / 2
+	return out
+}

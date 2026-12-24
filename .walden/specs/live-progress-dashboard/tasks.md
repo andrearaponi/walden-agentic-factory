@@ -2,7 +2,7 @@
 walden_schema_version: v1alpha1
 status: approved
 approved_at: 2026-12-24T15:09:50Z
-last_modified: 2026-12-24T15:28:14Z
+last_modified: 2026-12-24T15:31:28Z
 approved_fingerprint: sha256:98d7c0d80d384fc902fdb80d3e32c52a1a51ce33ea4de59a54bcb75043fc9e08
 source_design_approved_at: 2026-12-24T14:39:24Z
 source_design_fingerprint: sha256:2238a1af2d7e3a61783516af9b0d5905f5d6933bb464ce05639121a8f083bb14
@@ -110,7 +110,7 @@ The approved requirements hold the words and the numbers of every check, and the
       expect_output: "--- PASS: TestProgressR2AC4 ("
       covers: ["R2.AC1", "R2.AC2", "R2.AC3", "R2.AC4", "R2.AC5", "R2.AC6", "R3.AC7"]
 
-- [ ] 4. Show how long each activity takes, and an honest range for the rest
+- [x] 4. Show how long each activity takes, and an honest range for the rest
   - Requirements: `R3.AC1`, `R3.AC2`, `R3.AC3`, `R3.AC6`, `NFR2`, `NFR3`, `C2`, `C3`
   - Design: Activities and their time, The page
   - Add `internal/round/activity.go` with `Activities` and `Remaining`. Add the two time columns of the table Open steps, with the head of point 2, and the two kinds of `details`.

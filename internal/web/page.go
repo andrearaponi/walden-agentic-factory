@@ -247,8 +247,15 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 }
 .progress th:nth-child(1){width:18%}
 .progress th:nth-child(2){width:26%}
+.progress th:nth-child(3){width:27%}
+.progress th:nth-child(4){width:29%}
 .progress td{padding:.25rem .9rem .25rem 0}
 .progress .none{margin-top:.7rem}
+.block details summary.sum,.block details[open] summary.sum{
+  font-family:var(--mono);font-size:var(--micro);font-weight:600;text-transform:none;letter-spacing:0;
+  margin:.1rem 0 0;padding:0;border:0;color:var(--pine-deep);overflow-wrap:anywhere
+}
+summary.sum~p{margin:.15rem 0 0;padding-left:.9rem}
 .now{display:block;margin-top:.2rem;font-family:var(--mono);font-size:var(--micro);color:var(--pine-deep);overflow-wrap:anywhere}
 tr:has(+tr.more) td{border-bottom:0;padding-bottom:.2rem}
 tr.more td{padding-top:0;font-size:.76rem;overflow-wrap:anywhere}
@@ -523,7 +530,7 @@ func renderPanel(index int, entry Entry, home string) string {
 	b.WriteString(`<div class="blocks">`)
 
 	if d.Progress != nil {
-		b.WriteString(renderProgress(d.Progress))
+		b.WriteString(renderProgress(id, d.Progress))
 	}
 
 	// Waiting on you
@@ -551,7 +558,7 @@ func renderPanel(index int, entry Entry, home string) string {
 	// Items
 	b.WriteString(`<section class="block wide"><h3>Items</h3>`)
 	if len(d.Items) > 0 {
-		b.WriteString(renderItems(d.Items))
+		b.WriteString(renderItems(id, d.Items))
 	} else {
 		b.WriteString(`<p class="none">The board has no item.</p>`)
 	}
@@ -646,7 +653,7 @@ func renderQuestions(found []status.Question, at string, quiet bool) string {
 	return b.String()
 }
 
-func renderItems(found []status.Item) string {
+func renderItems(panel string, found []status.Item) string {
 	type indexed struct {
 		idx  int
 		item status.Item
@@ -699,7 +706,7 @@ func renderItems(found []status.Item) string {
 			kind, esc(it.Item), esc(it.Feature), esc(shownStep), renderItemState(it.Progress), esc(it.Holder),
 			esc(it.WaitingFor), esc(detail),
 		)
-		b.WriteString(renderItemMore(kind, it))
+		b.WriteString(renderItemMore(kind, fmt.Sprintf("%s-item-%d", panel, r.idx), it))
 	}
 	b.WriteString(`</tbody></table>`)
 	return b.String()
