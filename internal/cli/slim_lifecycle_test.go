@@ -23,6 +23,7 @@ import (
 func TestSlimLifecycleCloseGate(t *testing.T) {
 	exectest.Environment(t, "http://127.0.0.1:1")
 	dir, product := makeCloseFactory(t, "close-gate")
+	telemetrytest.Yes(t, dir, "http://127.0.0.1:1", "metadata")
 	state := filepath.Join(dir, "state")
 	if err := os.Rename(filepath.Join(state, "origin"), filepath.Join(state, "saved-origin")); err != nil {
 		t.Fatal(err)
@@ -134,6 +135,9 @@ func lifecycleRound(t *testing.T, enabled, reuse bool) {
 	}
 	exectest.Environment(t, endpoint)
 	run("launch", "launch", "--worktree", repo, "--prefix", prefix)
+	if enabled {
+		telemetrytest.Yes(t, s.dir, endpoint, "metadata")
+	}
 	doctor := func(label string) string {
 		t.Helper()
 		r := run(label, "doctor", flags...)

@@ -185,21 +185,15 @@ func OTelSettingNames() []string {
 	}
 }
 
-// TelemetrySetting returns a telemetry setting: the process environment wins
-// whenever key is set (even if empty), falling back to factory.env.
+// TelemetrySetting returns a telemetry setting of this process, as
+// TelemetrySettings gives it.
 func (f *Folder) TelemetrySetting(key string) string {
-	if val, ok := os.LookupEnv(key); ok {
-		return val
-	}
-	return f.Setting(key)
+	return f.TelemetrySettings(os.LookupEnv, false).Values[key]
 }
 
 // TelemetryEnabled reports whether OpenTelemetry export is enabled for this folder.
 func (f *Folder) TelemetryEnabled() bool {
-	if strings.EqualFold(strings.TrimSpace(f.TelemetrySetting("OTEL_SDK_DISABLED")), "true") {
-		return false
-	}
-	return strings.TrimSpace(f.TelemetrySetting("OTEL_EXPORTER_OTLP_ENDPOINT")) != ""
+	return f.TelemetrySettings(os.LookupEnv, false).Enabled()
 }
 
 // Round returns the round name: last ROUND= in factory.env, else state.Round

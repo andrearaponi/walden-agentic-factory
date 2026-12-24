@@ -65,6 +65,7 @@ func TestCoreServeIndependentAlertsAndExport(t *testing.T) {
 	t.Run("member and connection fail independently of log and export", func(t *testing.T) {
 		s := newCoreService(t)
 		col := telemetrytest.NewCollector(t)
+		telemetrytest.Yes(t, s.folder.Dir, col.URL, "metadata")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 		t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 		s.client.Set(s.prepare("wf-spec", "t1", "idle"))

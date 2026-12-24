@@ -667,6 +667,7 @@ func TestAgents_R6_AC7_RealBinaryGoServe(t *testing.T) {
 		t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 		t.Setenv("OTEL_SDK_DISABLED", "")
 		t.Setenv("FACTORY_OTEL_CAPTURE", "full")
+		telemetrytest.Yes(t, fx.dir, col.URL, "full")
 
 		binPath := filepath.Join(fx.dir, "bin", "factory")
 		mustMkdirAll(t, filepath.Dir(binPath))

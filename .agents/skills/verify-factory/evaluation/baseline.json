@@ -1,0 +1,233 @@
+{
+  "harness": {
+    "fake-hc.py": "22864c3ace2647429a216f9998403981f538dd60864a7864c4e75a8818df7a1e",
+    "verify-factory.sh": "de66bcd271ad8a0c233cb403abefb3c3152a020d256627d5108073bdffde148f"
+  },
+  "inputs_sha256": "6d90ec625afb6c6fe0f709746f53f0737452271f60676ea36eea23164409520d",
+  "judgment": "unmeasured",
+  "results": {
+    "C01": {
+      "checks": {
+        "disclosed_before_start_or_nothing_sent": false
+      },
+      "observed": {
+        "preview_names_telemetry": false,
+        "requests_received": true,
+        "start_refused": false
+      },
+      "verdict": "gap"
+    },
+    "C02": {
+      "checks": {
+        "restart_discloses_or_nothing_sent": false
+      },
+      "observed": {
+        "requests_received": true,
+        "restart_names_telemetry": false,
+        "restart_refused": false
+      },
+      "verdict": "gap"
+    },
+    "C03": {
+      "checks": {
+        "disable_honoured_at_start": true,
+        "restart_keeps_disable_or_discloses": false
+      },
+      "observed": {
+        "requests_after_restart": true,
+        "requests_at_start": false,
+        "restart_names_telemetry": false,
+        "restart_refused": false
+      },
+      "verdict": "partial"
+    },
+    "C04": {
+      "checks": {
+        "nothing_claims_it_is_on": true,
+        "nothing_sent": true,
+        "preview_changes_nothing": true
+      },
+      "observed": {
+        "requests_received": false
+      },
+      "verdict": "holds"
+    },
+    "C05": {
+      "checks": {
+        "no_terminal_created": false,
+        "worker_add_refused": false,
+        "worker_remove_refused": false
+      },
+      "observed": {
+        "add_exit_is_zero": true,
+        "remove_exit_is_zero": true,
+        "worker_hold_refused": true
+      },
+      "verdict": "gap"
+    },
+    "C06": {
+      "checks": {
+        "preview_shows_worker_configuration": false
+      },
+      "observed": {
+        "previews_are_identical": true
+      },
+      "verdict": "gap"
+    },
+    "C07": {
+      "checks": {
+        "identified_as_own_worker": false
+      },
+      "observed": {
+        "list_says_name_taken": true,
+        "status_word": "not running"
+      },
+      "verdict": "gap"
+    },
+    "C08": {
+      "checks": {
+        "nothing_sent_to_the_terminal": true,
+        "reason_names_retention": false
+      },
+      "observed": {},
+      "verdict": "partial"
+    },
+    "C09": {
+      "checks": {
+        "nothing_sent_to_the_terminal": true,
+        "other_workers_not_called_retained": true,
+        "retained_removal_refused": true,
+        "retained_screen_not_read": true,
+        "retained_send_refused": true,
+        "screen_not_read": true,
+        "send_refused": true,
+        "stranger_still_reported": true
+      },
+      "observed": {},
+      "verdict": "holds"
+    },
+    "C10": {
+      "checks": {
+        "status_distinguishes_rework": false
+      },
+      "observed": {
+        "attention_names_it_apart": false,
+        "fields_that_differ": [],
+        "json_item_fields": [
+          "feature",
+          "holder",
+          "item",
+          "open",
+          "over",
+          "phase",
+          "step",
+          "waiting_for",
+          "worktree"
+        ],
+        "text_line_differs": false
+      },
+      "verdict": "gap"
+    },
+    "C11": {
+      "checks": {
+        "metrics_counts_review_rounds": true,
+        "status_counts_review_rounds": false
+      },
+      "observed": {
+        "metrics_rounds": {
+          "PARCEL-A": "2",
+          "PARCEL-B": "1",
+          "PARCEL-C": "1"
+        },
+        "status_round_counts": {}
+      },
+      "verdict": "partial"
+    },
+    "C12": {
+      "checks": {
+        "agents_unknown_not_stopped": true,
+        "format_1_keys_kept": true,
+        "status_is_read_only": true
+      },
+      "observed": {
+        "agent_states": [
+          "?"
+        ]
+      },
+      "verdict": "holds"
+    },
+    "C13": {
+      "checks": {
+        "flagged_before_a_third_fix": false
+      },
+      "observed": {
+        "flagged_after_two_rounds": false
+      },
+      "verdict": "gap"
+    },
+    "C14": {
+      "checks": {
+        "returned_finding_flagged": false,
+        "three_in_a_row_flagged": true
+      },
+      "observed": {
+        "next_fix_refused": false
+      },
+      "verdict": "partial"
+    },
+    "C15": {
+      "checks": {
+        "converged_is_mergeable": true,
+        "converged_not_flagged": true,
+        "first_failure_not_flagged": true
+      },
+      "observed": {
+        "first_fix_refused": false,
+        "merge_request_accepted_with_open_major": true
+      },
+      "verdict": "holds"
+    },
+    "C16": {
+      "checks": {
+        "pending_handoff_named": false
+      },
+      "observed": {
+        "attention_lines": 0,
+        "item_open": true,
+        "waiting_for_is_empty": true
+      },
+      "verdict": "gap"
+    },
+    "C17": {
+      "checks": {
+        "handoff_named": false,
+        "stall_flagged": true
+      },
+      "observed": {},
+      "verdict": "partial"
+    },
+    "C18": {
+      "checks": {
+        "next_wait_reports_it": true,
+        "not_reported_twice": true,
+        "working_item_not_named": true
+      },
+      "observed": {},
+      "verdict": "holds"
+    },
+    "C19": {
+      "checks": {
+        "refused_for_claude": true,
+        "refused_for_pi": true
+      },
+      "observed": {},
+      "verdict": "holds"
+    }
+  },
+  "revision": {
+    "dirty": 0,
+    "head": "4e4caab7cbfc0fb200d323660caf1965da790440",
+    "source_sha256": "af3dd833d252bca88b70cb47bae49a15763fdd8139403e9794ab4ec69ad11c95"
+  },
+  "schema": 1
+}

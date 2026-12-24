@@ -7,6 +7,73 @@ scratch
 HELPER="$SKILL/.agents/skills/verify-factory/scripts/verify-factory.sh"
 expect_exists "verify-factory.sh exists" "$HELPER"
 
+# ---- Teardown of the services that checks 1.4 and 2.1 start ----
+# A detached service outlives this script. On every way out, the service of a
+# scratch round registered here is ended before its folder goes: only a process
+# of the program and the round of that folder, checked again before each signal,
+# with numbers from pgrep and never from a file. SCRATCH is a physical path, so a
+# path is passed and resolved in one spelling.
+ROUNDS=()
+# shellcheck disable=SC2016 # the dollar signs are characters of the expression
+ere() { printf '%s' "$1" | sed 's/[][\\.*^$(){}+?|]/\\&/g'; }
+pids_of() {           # <ERE>: the processes whose command line matches
+  local out rc
+  out=$(pgrep -f -- "$1"); rc=$?
+  case $rc in 0) printf '%s\n' "$out" ;; 1) ;; *) return 2 ;; esac
+}
+wait_gone() {         # <ERE>: waits, with a limit, until no process matches
+  local n left
+  for ((n = 0; n < 200; n++)); do
+    left=$(pids_of "$1") || return 2
+    if [ -z "$left" ]; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+end_matching() {      # <pattern> <ERE of program and operation> <ERE of the folder or "">
+  local signal pids pid command
+  for signal in INT KILL; do
+    pids=$(pids_of "$1") || return 1
+    for pid in $pids; do
+      command=$(ps -ww -o command= -p "$pid")
+      pids_of "$1" | grep -qx "$pid" || continue  # it has ended meanwhile
+      [ -n "$command" ] || return 1
+      printf '%s\n' "$command" | grep -qE -- "$2" || continue
+      if [ -n "$3" ]; then printf '%s\n' "$command" | grep -qE -- "$3" || continue; fi
+      kill -"$signal" "$pid" 2>/dev/null
+    done
+    if wait_gone "$1"; then return 0; fi
+  done
+  return 1
+}
+end_round() {         # <scratch>: ends the service of <scratch>/round
+  local folder connector
+  folder=$(ere "$1/round")
+  connector=$(ere "$1/fake-bin/hc")
+  end_matching "($folder)(\$| |/)" "(^| )$(ere "$1/round/bin/factory") serve(\$| )" " --factory[ =]$folder(\$| )" || return 1
+  # The fake connector ends with its service. One that stays is ended too.
+  if wait_gone "($connector) connect(\$| )"; then return 0; fi
+  end_matching "($connector) connect(\$| )" "(^| )$connector connect(\$| )" ""
+  return 1
+}
+end_rounds() {
+  local sc status=0
+  for sc in ${ROUNDS[@]+"${ROUNDS[@]}"}; do
+    if ! end_round "$sc"; then
+      fail "teardown of the round in $sc" "a process of it is still there, or pgrep or ps could not answer"
+      status=1
+    elif [ -d "$sc" ] && ! "$HELPER" cleanup --scratch "$sc" > "$SCRATCH/teardown-clean.out" 2>&1; then
+      fail "cleanup of the round in $sc" "$(cat "$SCRATCH/teardown-clean.out")"
+      status=1
+    fi
+  done
+  if [ "$status" -ne 0 ]; then SCRATCH=""; fi   # what failed is kept as evidence
+  cleanup
+  if [ "$status" -ne 0 ]; then exit 1; fi
+}
+trap end_rounds EXIT
+# ---- end of the teardown ----
+
 # ---- Finding 1.1: cleanup and session refuse arbitrary non-scratch directories ----
 PRECIOUS="$SCRATCH/t1-precious"
 mkdir -p "$PRECIOUS"
@@ -87,6 +154,7 @@ if ! "$HELPER" launch --worktree "$SKILL" --scratch "$SC_KILL" --prefix vft6 > "
   fail "1.4 launch scratch" "$(cat "$SCRATCH/t6-launch.out")"
   finish
 fi
+ROUNDS+=("$SC_KILL")
 if ! "$HELPER" exec --scratch "$SC_KILL" -- bin/factory agents up > "$SCRATCH/t6-up.out" 2>&1; then
   fail "1.4 agents up" "$(cat "$SCRATCH/t6-up.out")"
 else
@@ -196,6 +264,10 @@ BG_PIDS="$BG_PIDS $MOCK_PID"
 if wait_for "$MOCK_PORT_FILE" 5; then
   MOCK_PORT=$(tr -d ' \t\r\n' < "$MOCK_PORT_FILE")
   MOCK_URL="http://127.0.0.1:${MOCK_PORT}"
+  # The operator's yes for this round and this loopback collector.
+  sed "s|^- \*\*Telemetry:\*\* <.*|- **Telemetry:** on, $MOCK_URL, metadata|" "$SC_TEL/round/PLAN.md" > "$SC_TEL/round/PLAN.md.yes"
+  mv "$SC_TEL/round/PLAN.md.yes" "$SC_TEL/round/PLAN.md"
+  printf 'OTEL_EXPORTER_OTLP_ENDPOINT="%s"\n' "$MOCK_URL" >> "$SC_TEL/round/factory.env"
   if HOME="$SC_TEL/fake-home" CLAUDE_CONFIG_DIR="$SC_TEL/fake-home/.claude" \
       OTEL_EXPORTER_OTLP_ENDPOINT="$MOCK_URL" FACTORY_OTEL_CAPTURE=metadata \
       "$HELPER" exec --scratch "$SC_TEL" --allow-loopback-otel -- bin/factory telemetry sample > "$SCRATCH/t12-sample.out" 2>&1 && \
@@ -253,6 +325,7 @@ else
   fi
   mv "$SCRATCH/t23-build.meta.bak" "$SC_LONG/build.meta"
 
+  ROUNDS+=("$SC_LONG")
   if ! "$HELPER" exec --scratch "$SC_LONG" -- bin/factory agents up > "$SCRATCH/t21-up.out" 2>&1; then
     fail "2.1 agents up in long-path scratch" "$(cat "$SCRATCH/t21-up.out")"
   else
@@ -270,7 +343,6 @@ else
       fail "2.1 cleanup succeeds under COLUMNS=80 with >80-char scratch path" "$(cat "$SCRATCH/t21-clean.out")"
     fi
     if kill -0 "$LONG_SERVE_PID" 2>/dev/null; then
-      kill -KILL "$LONG_SERVE_PID" 2>/dev/null || true
       fail "2.1 serve process terminated under COLUMNS=80" "serve pid $LONG_SERVE_PID survived cleanup"
     else
       pass "2.1 serve process terminated under COLUMNS=80"

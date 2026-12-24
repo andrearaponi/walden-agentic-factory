@@ -77,7 +77,7 @@ Run individual CLI commands inside the isolated scratch round with `exec`:
 
 For worker commands (`item add`, `assign`, `done`, `review submit`, `ask`, `merge request`), pass `--as <role-or-agent>` after `agents up`. `exec` clears ambient Core and TUI selection and worker identity. It sets a private `HC_SESSION` and `HC_SOCKET`. With `--as` it supplies `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `FACTORY_LAUNCH_ID` from the scratch registration in `state/terminals.json`. Without `--as` it runs as the assistant.
 
-For tests that drive a loopback mock OTLP collector, pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. `--allow-loopback-otel` clears any ambient `OTEL_SDK_DISABLED` from the caller shell so loopback export runs in environments that export `OTEL_SDK_DISABLED=true`, while still honoring `OTEL_SDK_DISABLED` in `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command. With `--allow-loopback-otel`, `exec` refuses a non-loopback effective endpoint: the environment wins when set (even when empty), otherwise `factory.env` supplies the value. `doctor` checks `factory.env` independently, even when the environment masks it. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
+For tests that drive a loopback mock OTLP collector, first write the synthetic yes in the scratch round's `PLAN.md` and its line in `factory.env`, as [features/telemetry-export.md](features/telemetry-export.md) shows: without them no team, service or send command sends. Then pass `--allow-loopback-otel` and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:<port>`. `--allow-loopback-otel` clears any ambient `OTEL_SDK_DISABLED` from the caller shell so loopback export runs in environments that export `OTEL_SDK_DISABLED=true`, while still honoring `OTEL_SDK_DISABLED` in `factory.env` or an explicit `-- env OTEL_SDK_DISABLED=true ...` command. With `--allow-loopback-otel`, `exec` refuses a non-loopback effective endpoint: the environment wins when set (even when empty), otherwise `factory.env` supplies the value. `doctor` checks `factory.env` independently, even when the environment masks it. Without `--allow-loopback-otel`, `exec` sets `OTEL_EXPORTER_OTLP_ENDPOINT=""` and `OTEL_SDK_DISABLED=true` so `factory.env` cannot enable export.
 
 For a full single-command session that launches, runs `doctor`, drives a built-in scenario or custom script, saves evidence, cleans up on exit, and verifies post-cleanup state, use `session`:
 
@@ -124,7 +124,7 @@ Run `cleanup` after failed iterations too so no detached `serve` process or scra
 
 ## Helpers
 
-The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (Bash 3.2). For a frozen synthetic workload and repeated baseline/candidate measurements, use [the offline benchmark protocol](benchmark.md) and its executable Python 3.9+ driver [scripts/benchmark.py](scripts/benchmark.py). The benchmark adds no product behavior and makes no live-token or cost claim.
+The session harness is [scripts/verify-factory.sh](scripts/verify-factory.sh) (Bash 3.2). For a frozen synthetic workload and repeated baseline/candidate measurements, use [the offline benchmark protocol](benchmark.md) and its executable Python 3.9+ driver [scripts/benchmark.py](scripts/benchmark.py). The benchmark adds no product behavior and makes no live-token or cost claim. To compare the behavior of a change with a fixed base, use [the frozen synthetic evaluation](evaluation/README.md) and its driver [scripts/evaluate.py](scripts/evaluate.py).
 
 | Subcommand | Purpose | Key flags |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ Read [features/README.md](features/README.md) for the full verification index an
 
 - [features/round-lifecycle.md](features/round-lifecycle.md): product and round init, `agents up`, `agents kinds`, `agents add`, `agents list`, `status`, `agents remove`, and `close`.
 - [features/item-workflow.md](features/item-workflow.md): `worktree` (`main`, `integration`, `add`, `list`), `item add`, `assign`, `done`, `blocked`, `paused`, `review submit`, `finding leave`, `delivery merged`, `show`, `metrics`, and `log verify`.
-- [features/pending-handoffs.md](features/pending-handoffs.md): `status --for assistant`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
+- [features/pending-handoffs.md](features/pending-handoffs.md): `status --for assistant`, `pending`, `wait`, `inbox`, `merge request`, `merge done`, `ask`, `answer`, `note`, `hold`, and `resume`.
 - [features/serve-watches.md](features/serve-watches.md): foreground and detached `serve`, `serve --stop`, `agents up` and `agents add` while `serve` runs, delayed-start stall alerts, question and merge alerts, and stream failure.
 - [features/costs-report.md](features/costs-report.md): offline local `costs` and `costs --by` breakdowns with signed rounding notes on synthetic pi and Claude Code sessions.
 - [features/rework-report.md](features/rework-report.md): offline local `rework` report with category and item tables, two-way signed rounding notes, and `costs --by item` reconciliation.

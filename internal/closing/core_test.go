@@ -17,6 +17,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 )
 
 type closeRound struct {
@@ -247,6 +248,7 @@ func TestCoreCloseWorktreeFence(t *testing.T) {
 		config := t.TempDir()
 		t.Setenv("CLAUDE_CONFIG_DIR", config)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+		telemetrytest.Yes(t, c.dir, "http://127.0.0.1:1", "metadata")
 		installStandinTelemetry(t, c.dir, "exit 0\n")
 		writeTestFile(t, filepath.Join(config, "projects", reClaudeEncode.ReplaceAllString(c.dir, "-"), "session.jsonl"), `{"agentName":"wf-impl","type":"assistant"}`+"\n")
 		c.close(0, "wf-impl")

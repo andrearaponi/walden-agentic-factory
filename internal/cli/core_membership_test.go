@@ -39,6 +39,7 @@ func TestCoreLiveMembershipOrders(t *testing.T) {
 			c := compiledRound(t, exe)
 			col := telemetrytest.NewCollector(t)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+			telemetrytest.Yes(t, c.dir, col.URL, "metadata")
 			// No fallback prompt: only an explicit marker changes idle to done.
 			write(t, filepath.Join(c.dir, "team.tsv"), "wf-orch\torchestrator\tpi\tnone\t--append-system-prompt {role_file}\n"+
 				"wf-spec\tspec\tpi\tnone\t--append-system-prompt {role_file}\n"+

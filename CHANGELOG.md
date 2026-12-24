@@ -6,6 +6,12 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+### Changed
+
+- **Telemetry sends nothing without the operator's yes.** A yes is the line `- **Telemetry:** on, <collector>, <capture mode>` under `## Goal` of `PLAN.md`, in that form, and the lines of `factory.env` for the collector and for `full` capture. This holds on this machine too: an endpoint alone, in `factory.env` or in a shell, no longer makes a team, a service, a worker's command, `telemetry export`, `telemetry daemon` or `close` send anything. In a round in progress, record the answer before the next start. `init` writes no yes in a new round, whatever template or product it comes from.
+- **A start stores the choice it runs with** in `state/telemetry-choice/`, and nothing later sends more than it. `agents up`, `agents add` and `serve` refuse a choice that the records do not allow, a start with another choice while a worker or the service runs, and a start in a closed round. `agents up --dry-run` prints the choice, the plan's answer and the stored choice.
+- **`close` sends only what the export command would send.** When it skips the final export, it says why in one line and, where writing a yes is enough, how to send. To send more than the round ran with, the operator asks to open the round again: the running guide, section 11, has the steps.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

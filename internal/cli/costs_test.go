@@ -1272,6 +1272,7 @@ func TestCosts_E2E_VerifyFactory(t *testing.T) {
 		"NO_PROXY":                    "127.0.0.1",
 	}, nil)
 
+	telemetrytest.Yes(t, roundDir, col.URL, "metadata")
 	if out, err := runVerify(otelExecEnv, "exec", "--scratch", scratch, "--allow-loopback-otel", "--", "bin/factory", "telemetry", "export"); err != nil {
 		t.Fatalf("telemetry export failed: %v\n%s", err, out)
 	}

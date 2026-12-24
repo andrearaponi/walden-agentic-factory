@@ -40,6 +40,7 @@ type Options struct {
 	WorktreeRemove func(checkout, path string) error                     // nil: git.WorktreeRemove
 	Stdout         io.Writer                                             // nil: io.Discard
 	Stderr         io.Writer                                             // nil: io.Discard
+	Hook           func(round.StartPoint)                                // set by tests only
 }
 
 // Result reports the summary of a completed close.
@@ -288,7 +289,7 @@ func Run(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	closedText := fmt.Sprintf("closed: %s\nproduct: %s\nkept: %s\n",
 		nowFn().In(zone).Format("2006-01-02 15:04"), product, kept)
-	if err := atomicWrite(filepath.Join(stateDir, "closed"), closedText); err != nil {
+	if err := MarkClosed(stateDir, closedText, opts.Hook); err != nil {
 		return nil, fmt.Errorf("state/closed of this folder could not be written (%v): the round is not closed", err)
 	}
 

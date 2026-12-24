@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
@@ -34,6 +35,12 @@ type StartOptions struct {
 	StartTimeout time.Duration                        // <= 0: 10s
 	ReapGrace    time.Duration                        // <= 0: 2s
 	PollInterval time.Duration                        // <= 0: 25ms
+
+	// Start is the last step of this start, as the command configures it, and
+	// Warn gets its warnings. A caller without Start starts with no start lock
+	// and no stored choice.
+	Start *round.LastStep
+	Warn  func(line string)
 }
 
 // StopOptions configures Stop.
@@ -44,6 +51,7 @@ type StopOptions struct {
 	Grace        time.Duration                        // <= 0: 5s (added to OTEL_EXPORTER_OTLP_TIMEOUT)
 	KillGrace    time.Duration                        // <= 0: 5s
 	PollInterval time.Duration                        // <= 0: 25ms
+	signal       func(int, syscall.Signal)            // nil: signalPID; set by tests
 }
 
 func formatServePIDOrUnknown(stateDir string) string {
@@ -125,14 +133,22 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 		return "", fmt.Errorf("%s has no folder state/", opts.Config.Factory)
 	}
 
-	probeLk, err := tryLockServe(stateDir, false)
-	if errors.Is(err, ErrServeAlreadyRunning) {
-		return fmt.Sprintf("serve: already running (pid %s)\n", formatServePIDOrUnknown(stateDir)), nil
+	step := opts.Start
+	warn := func(line string) {
+		if opts.Warn != nil {
+			opts.Warn(line)
+		}
 	}
-	if err == nil {
-		releaseFlock(probeLk)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+	if step == nil {
+		probeLk, err := tryLockServe(stateDir, false)
+		if errors.Is(err, ErrServeAlreadyRunning) {
+			return fmt.Sprintf("serve: already running (pid %s)\n", formatServePIDOrUnknown(stateDir)), nil
+		}
+		if err == nil {
+			releaseFlock(probeLk)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
 	}
 
 	telOpts := telemetry.Options{
@@ -142,22 +158,116 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 	settings := telemetry.ReadSettings(absFactory, telOpts)
 	telEnabled := telemetry.DisabledReason(settings) == ""
 	telStateDir := filepath.Join(stateDir, "telemetry")
-	if telEnabled && telemetry.ProbeDaemon(telStateDir) {
-		return "", &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
-	}
 
-	logFile, err := os.OpenFile(filepath.Join(stateDir, serveLogFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return "", err
-	}
-
-	exe := opts.Executable
-	if exe == "" {
-		exe, err = os.Executable()
-		if err != nil {
+	var logFile *os.File
+	defer func() {
+		if logFile != nil {
 			_ = logFile.Close()
-			return "", errors.New("did not start (see state/serve.log)")
 		}
+	}()
+	exe := opts.Executable
+	// prepare finds what can still refuse before a process is made.
+	prepare := func() (err error) {
+		if logFile == nil {
+			logFile, err = os.OpenFile(filepath.Join(stateDir, serveLogFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+			if err != nil {
+				return err
+			}
+		}
+		if exe == "" {
+			exe, err = os.Executable()
+		}
+		if err == nil {
+			_, err = exec.LookPath(exe)
+		}
+		if err != nil {
+			return errors.New("did not start (see state/serve.log)")
+		}
+		return nil
+	}
+
+	// record records the success of a start whose service is ready.
+	record := func() error {
+		if step == nil {
+			return nil
+		}
+		err := step.Succeed()
+		var overtaken *round.Overtaken
+		if errors.As(err, &overtaken) {
+			return overtakenAgain(err)
+		}
+		if err != nil {
+			warn(err.Error())
+		}
+		return nil
+	}
+	// alreadyRunning answers for a service that the start found. It succeeds
+	// when that service is ready, and otherwise leaves its choice tentative.
+	alreadyRunning := func() (string, error) {
+		line := fmt.Sprintf("serve: already running (pid %s)\n", formatServePIDOrUnknown(stateDir))
+		pid := ReadServePID(stateDir)
+		if step == nil || pid <= 0 || !ProbeServe(stateDir) || telEnabled && !(telemetry.ReadPID(telStateDir) == pid && telemetry.ProbeDaemon(telStateDir)) {
+			return line, nil
+		}
+		if err := record(); err != nil {
+			return "", err
+		}
+		return line, nil
+	}
+
+	if step == nil {
+		if telEnabled && telemetry.ProbeDaemon(telStateDir) {
+			return "", &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
+		}
+		if err := prepare(); err != nil {
+			return "", err
+		}
+	} else {
+		found := false
+		step.Service = true
+		step.Refusals = func(ctx context.Context) error {
+			if found = step.ServiceRuns(); found {
+				return nil
+			}
+			if telEnabled {
+				daemon, err := step.DaemonNow(ctx)
+				if err != nil {
+					return err
+				}
+				if daemon {
+					// A service that got ready at this moment holds the lock of
+					// the daemon too.
+					if found, err = step.ServiceNow(ctx); err != nil || found {
+						return err
+					}
+					return &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
+				}
+			}
+			return prepare()
+		}
+		if err := step.Take(ctx); err != nil {
+			return "", err
+		}
+		defer step.Close()
+		if step.EarlierUnknown() {
+			warn(earlierUnknown)
+		}
+		if found {
+			return alreadyRunning()
+		}
+	}
+	// fail takes out what a start that fails has stored, once its child is gone.
+	fail := func(err error) (string, error) {
+		if step == nil {
+			return "", err
+		}
+		if lost := step.Lost(); lost != nil {
+			err = overtakenAgain(lost)
+		}
+		if out := step.TakeOut(context.WithoutCancel(ctx)); out != nil {
+			warn("the choice of this start stays restricted: " + out.Error())
+		}
+		return "", err
 	}
 
 	args := buildDetachedArgs(absFactory, opts.Config)
@@ -172,20 +282,53 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 		cmd.Env = stripEnvVar(cmd.Env, key)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if step != nil {
+		cmd.ExtraFiles = []*os.File{step.LockFile()}
+	}
 
 	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		return "", errors.New("did not start (see state/serve.log)")
+		return fail(errors.New("did not start (see state/serve.log)"))
 	}
-	_ = logFile.Close()
 	childPID := cmd.Process.Pid
 
 	deadline := nowFn().Add(startTimeout)
 	reaped := false
+	// stopChild ends the child that this start made, and no other process.
+	stopChild := func() {
+		if !reaped {
+			_ = syscall.Kill(-childPID, syscall.SIGTERM)
+			reapDeadline := nowFn().Add(reapGrace)
+			for nowFn().Before(reapDeadline) {
+				var ws syscall.WaitStatus
+				wpid, werr := syscall.Wait4(childPID, &ws, syscall.WNOHANG, nil)
+				if wpid == childPID || (werr != nil && !errors.Is(werr, syscall.EINTR)) {
+					reaped = true
+					break
+				}
+				<-afterFn(pollInterval)
+			}
+			if !reaped {
+				_ = syscall.Kill(-childPID, syscall.SIGKILL)
+				for {
+					var ws syscall.WaitStatus
+					_, werr := syscall.Wait4(childPID, &ws, 0, nil)
+					if !errors.Is(werr, syscall.EINTR) {
+						break
+					}
+				}
+			}
+		}
+
+		RemoveServePID(stateDir, childPID)
+	}
 	for {
 		serveReady := ReadServePID(stateDir) == childPID && ProbeServe(stateDir)
 		telReady := !telEnabled || (telemetry.ReadPID(telStateDir) == childPID && telemetry.ProbeDaemon(telStateDir))
 		if serveReady && telReady {
+			if err := record(); err != nil {
+				stopChild()
+				return fail(err)
+			}
 			_ = cmd.Process.Release()
 			return fmt.Sprintf("serve: started (pid %d)\n", childPID), nil
 		}
@@ -194,11 +337,16 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 		wpid, werr := syscall.Wait4(childPID, &ws, syscall.WNOHANG, nil)
 		if wpid == childPID {
 			reaped = true
-			if ProbeServe(stateDir) {
-				return fmt.Sprintf("serve: already running (pid %s)\n", formatServePIDOrUnknown(stateDir)), nil
+			runs := ProbeServe(stateDir)
+			if step != nil {
+				// A look of another command holds the lock for a moment.
+				runs, _ = step.ServiceNow(ctx)
+			}
+			if runs && (step == nil || step.Lost() == nil) {
+				return alreadyRunning()
 			}
 			if telEnabled && telemetry.ProbeDaemon(telStateDir) {
-				return "", &DaemonRunningError{PID: telemetry.ReadPID(telStateDir)}
+				return fail(&DaemonRunningError{PID: telemetry.ReadPID(telStateDir)})
 			}
 			break
 		}
@@ -217,31 +365,8 @@ func StartDetached(ctx context.Context, opts StartOptions) (string, error) {
 		}
 	}
 
-	if !reaped {
-		_ = syscall.Kill(-childPID, syscall.SIGTERM)
-		reapDeadline := nowFn().Add(reapGrace)
-		for nowFn().Before(reapDeadline) {
-			var ws syscall.WaitStatus
-			wpid, werr := syscall.Wait4(childPID, &ws, syscall.WNOHANG, nil)
-			if wpid == childPID || (werr != nil && !errors.Is(werr, syscall.EINTR)) {
-				reaped = true
-				break
-			}
-			<-afterFn(pollInterval)
-		}
-		if !reaped {
-			_ = syscall.Kill(-childPID, syscall.SIGKILL)
-			for {
-				var ws syscall.WaitStatus
-				_, werr := syscall.Wait4(childPID, &ws, 0, nil)
-				if !errors.Is(werr, syscall.EINTR) {
-					break
-				}
-			}
-		}
-	}
-	RemoveServePID(stateDir, childPID)
-	return "", errors.New("did not start (see state/serve.log)")
+	stopChild()
+	return fail(errors.New("did not start (see state/serve.log)"))
 }
 
 func signalPID(pid int, sig syscall.Signal) {
@@ -315,25 +440,41 @@ func Stop(ctx context.Context, factoryDir string, opts StopOptions) (string, err
 	}
 	stateDir := filepath.Join(absDir, "state")
 
-	probeLk, err := tryLockServe(stateDir, false)
-	if errors.Is(err, fs.ErrNotExist) {
-		RemoveServePID(stateDir, 0)
-		return "serve: not running\n", nil
-	}
-	if err == nil {
-		RemoveServePID(stateDir, 0)
-		releaseFlock(probeLk)
-		return "serve: not running\n", nil
-	}
-	if !errors.Is(err, ErrServeAlreadyRunning) {
-		return "", err
+	// A service takes the lock before it publishes its process ID, and a look
+	// holds the lock for a moment. So a lock that is found taken with no ID is
+	// tried and read again, as a start does at a lock that is taken. Only an ID
+	// that was read after the lock was found taken is signalled.
+	pid := 0
+	for look := 1; ; look++ {
+		probeLk, err := tryLockServe(stateDir, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			RemoveServePID(stateDir, 0)
+			return "serve: not running\n", nil
+		}
+		if err == nil {
+			RemoveServePID(stateDir, 0)
+			releaseFlock(probeLk)
+			return "serve: not running\n", nil
+		}
+		if !errors.Is(err, ErrServeAlreadyRunning) {
+			return "", err
+		}
+		if pid = ReadServePID(stateDir); pid > 0 {
+			break
+		}
+		if look == ownLooks {
+			return "", errors.New("factory serve holds state/serve.lock but its pid is unknown")
+		}
+		select {
+		case <-ctx.Done():
+		case <-afterFn(ownLook):
+		}
 	}
 
-	pid := ReadServePID(stateDir)
-	if pid <= 0 {
-		return "", errors.New("factory serve holds state/serve.lock but its pid is unknown")
+	send := opts.signal
+	if send == nil {
+		send = signalPID
 	}
-
 	telOpts := telemetry.Options{
 		LookupEnv: opts.LookupEnv,
 		Now:       nowFn,
@@ -342,10 +483,10 @@ func Stop(ctx context.Context, factoryDir string, opts StopOptions) (string, err
 	cfg := telemetry.NewConfig(absDir, settings, telOpts)
 	termWait := time.Duration(cfg.TimeoutMS)*time.Millisecond + grace
 
-	signalPID(pid, syscall.SIGTERM)
+	send(pid, syscall.SIGTERM)
 	lk, unlocked := waitForServeUnlock(ctx, stateDir, termWait, pollInterval, nowFn, afterFn)
 	if !unlocked {
-		signalPID(pid, syscall.SIGKILL)
+		send(pid, syscall.SIGKILL)
 		lk, unlocked = waitForServeUnlock(ctx, stateDir, killGrace, pollInterval, nowFn, afterFn)
 	}
 	if !unlocked {
