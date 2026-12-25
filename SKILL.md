@@ -4,7 +4,7 @@ description: "Sets up and runs an agentic software factory on Herdr Core: a team
 license: Apache-2.0
 metadata:
   short-description: A team of agents on Herdr Core that delivers a Walden backlog
-  version: "0.10.0"
+  version: "0.11.0-rc.1"
 ---
 
 # Walden Agentic Factory

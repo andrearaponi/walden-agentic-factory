@@ -163,7 +163,19 @@ cd walden-agentic-factory
 
 The script copies the three committed parts of the skill (`SKILL.md`, `assets/`, and `references/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond those parts and `scripts/` (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.10.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest state, and each version has a tag. The stable version is 0.10.0. To install one version, run `git checkout v0.10.0` before `./install.sh`. To update a stable installation, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+
+**The release candidate.** 0.11.0-rc.1 is a prerelease, for trying 0.11.0 before it is stable. `main` does not have it, so the commands above that use the default branch do not install it. Install it by its tag, in a clone:
+
+```bash
+git fetch origin --tags
+git checkout v0.11.0-rc.1
+./install.sh
+```
+
+`install.sh` replaces the installed skill. If `npx skills add` made your copy, remove it first, as said above. [CHANGELOG.md](CHANGELOG.md) says under 0.11.0-rc.1 what changed and what is not yet checked.
+
+**Before you try it on a product.** The candidate changes templates of the factory, and `init --update-product <product-dir>` writes those changes into your product. After that, 0.10.0 can refuse to start a new round from the product. Installing 0.10.0 again does not undo the update. Try the candidate on a separate copy of the product folder, or back the folder up before you update its templates. To go back to the stable skill, run `git checkout v0.10.0` and `./install.sh`. That replaces the installed skill, and changes no product and no existing factory.
 
 **Existing rounds.** Finish a TUI round with its original `bin/factory`. An active or unreadable `state/panes.tsv` prevents a binary refresh and worktree removal. Do not delete that file to force an upgrade. Review changes to existing product roles and team rows with `scripts/factory init --update-product <product-dir>` before making a new round.
 

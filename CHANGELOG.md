@@ -6,11 +6,44 @@ Before 1.0.0 a minor version can change the templates and the scripts of a facto
 
 ## [Unreleased]
 
+## [0.11.0-rc.1] - 2026-12-25
+
+A release candidate for 0.11.0. The stable version is still 0.10.0. `main` does not have the candidate: install it from the tag `v0.11.0-rc.1`. Before you do, read "Install the skill" in [README.md](README.md), which says what going back to 0.10.0 does not undo, and "Not yet checked" below.
+
+### Added
+
+- The page of `bin/factory view` begins each factory with Progress. It gives how many items are integrated, delivered and left. An item is left until it is integrated, delivered, reported or dropped. Progress also shows the round steps, the open blocking questions and who answers them, who works, which background commands hold a resource, what is known to hold up the end, and the tasks that are checked off. It needs no telemetry.
+- Progress shows how long each open step has taken, and keeps recorded waits apart. When a step is not held up and at least three comparable earlier steps lasted longer, it also gives the middle and the whole range of their remaining time, with their number. The range says what the earlier steps took. It is not a promise.
+- The page computes no estimate for the whole project and never adds up the step ranges. A project estimate comes only from a dated note of the assistant, in one of the forms of the running guide, "Progress". Without one the page says that the total cannot be estimated.
+- `factory status` and the page of `factory view` have a section Health, read from the event log: who has the next move and for how long, what each item last produced, its fixes after round 0 and after a code review, its open findings, the integration and the round step closed last. `status --json` does not have Health.
+- `factory pending` prints what is still open for its caller: the open moves, what was settled before the caller saw it, the hand-offs with no confirmed arrival, and whether a wait runs. It changes nothing. The running guide, the skill, the plan template and the orchestrator role say how to come back to a round after a lost session, and how to find out whether a CLI wakes its chat.
+- `factory agents commands <name> [--old <address>]` writes the full command for a person (watch, release, or look and end) into a private file for the Core of the round, and prints only its path.
+- Instructions for workers in the Herdr window: the arrangement, what changes the terminal of a worker and how to undo it, both releases, and the way back to work.
+- `factory agents up --dry-run` and `factory agents add <name> --dry-run` show each skill file that a row of the team gives, and mark with `!` what needs a look. `factory agents skill <path>...` says for a skill file whether its author or your settings hide it.
+- Ten engineering principles, adapted from pstack, one short text each. A role reads the one that fits the decision in front of it, and records what it changed.
+
 ### Changed
 
+- **Only the assistant starts workers, and only in an open round.** A registered worker can no longer start a team or add a worker. A closed round refuses `agents up`, `agents add` and a start of the service.
+- The setup interview lists the technologies in use, the ones that the items propose, and the engineering needs. You say whether each proposed technology and skill is required, allowed or declined, and the assignments carry your choice.
+- Agents compare each specification and maintenance result with what was asked and list the differences, look for an existing solution before they build a new part, and have requirements or maintenance proposals with a listed risk or a doubt read by the reviewer before approval or before building.
+- The spec agent plans thin results that somebody can observe, uses standard clients and existing tools to observe them, and weighs each new test harness and what the proofs of an item cost together.
+- A review finding that goes back to an earlier one says so, and `status` names the open ones. Before the next correction, an agent that corrected nothing says why the defect came back. A repeated blocker or major is left only on an answer of the operator. The rule that counted review rounds is gone.
+- Refusals, `agents list`, `status`, the page, `wait` and `serve` say why a worker is refused (kept, lost, replaced or unverified) and what a person does next. `wait` reports a kept worker once and measures it again after its release. `serve` warns once and raises no stall alert for it. A prompt that was not sent says so, with the command that sends it after the release.
+- A lock folder that cannot be listed, and a worktree whose `HEAD` cannot be read, are reported as unknown in the status and the page instead of looking like nothing to report.
+- A version can end in `-rc.N`. The `factory` command and the checks of the repository keep the whole version.
 - **Telemetry sends nothing without the operator's yes.** A yes is the line `- **Telemetry:** on, <collector>, <capture mode>` under `## Goal` of `PLAN.md`, in that form, and the lines of `factory.env` for the collector and for `full` capture. This holds on this machine too: an endpoint alone, in `factory.env` or in a shell, no longer makes a team, a service, a worker's command, `telemetry export`, `telemetry daemon` or `close` send anything. In a round in progress, record the answer before the next start. `init` writes no yes in a new round, whatever template or product it comes from.
 - **A start stores the choice it runs with** in `state/telemetry-choice/`, and nothing later sends more than it. `agents up`, `agents add` and `serve` refuse a choice that the records do not allow, a start with another choice while a worker or the service runs, and a start in a closed round. `agents up --dry-run` prints the choice, the plan's answer and the stored choice.
 - **`close` sends only what the export command would send.** When it skips the final export, it says why in one line and, where writing a yes is enough, how to send. To send more than the round ran with, the operator asks to open the round again: the running guide, section 11, has the steps.
+
+### Not yet checked
+
+These checks remain before a stable version:
+
+- The first screen of Progress, its responsive layout, the keyboard and the automatic refresh of the page have not been verified in an isolated browser.
+- On macOS, the run with the Go race detector and the run with a restricted `PATH` have not been made.
+
+The offline comparison of this round measured what the command line does, not how well a model follows the new guidance.
 
 ## [0.10.0] - 2026-12-21
 
