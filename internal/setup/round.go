@@ -27,7 +27,7 @@ var roundBaseDirs = []string{
 }
 
 var (
-	reSkillVersion = regexp.MustCompile(`(?m)^  version: *"([0-9][0-9.]*)" *$`)
+	reSkillVersion = regexp.MustCompile(`(?m)^  version: *"([0-9][0-9.]*(?:-rc\.[0-9]+)?)" *$`)
 	reClosedAt     = regexp.MustCompile(`(?m)^closed: (.*)$`)
 )
 
