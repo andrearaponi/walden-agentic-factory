@@ -12,7 +12,7 @@ A release candidate for 0.11.0. The stable version is still 0.10.0. `main` does 
 
 ### Added
 
-- The page of `bin/factory view` begins each factory with Progress. It gives how many items are integrated, delivered and left. An item is left until it is integrated, delivered, reported or dropped. Progress also shows the round steps, the open blocking questions and who answers them, who works, which background commands hold a resource, what is known to hold up the end, and the tasks that are checked off. It needs no telemetry.
+- The page of `bin/factory view` begins each factory with Progress. It gives how many items are integrated, delivered and left. An item is left until it is integrated, delivered, reported or dropped. Progress also shows the round steps, the open blocking questions and who answers them, who works, which background commands hold a resource, and what is known to hold up the end. The rows of Items add the tasks that are checked off. None of this needs telemetry.
 - Progress shows how long each open step has taken, and keeps recorded waits apart. When a step is not held up and at least three comparable earlier steps lasted longer, it also gives the middle and the whole range of their remaining time, with their number. The range says what the earlier steps took. It is not a promise.
 - The page computes no estimate for the whole project and never adds up the step ranges. A project estimate comes only from a dated note of the assistant, in one of the forms of the running guide, "Progress". Without one the page says that the total cannot be estimated.
 - `factory status` and the page of `factory view` have a section Health, read from the event log: who has the next move and for how long, what each item last produced, its fixes after round 0 and after a code review, its open findings, the integration and the round step closed last. `status --json` does not have Health.
@@ -40,10 +40,10 @@ A release candidate for 0.11.0. The stable version is still 0.10.0. `main` does 
 
 These checks remain before a stable version:
 
-- The first screen of Progress, its responsive layout, the keyboard and the automatic refresh of the page have not been verified in an isolated browser.
+- The first screen of Progress, the responsive layout of Progress and Health, the keyboard and the automatic refresh of the page have not been verified in an isolated browser.
 - On macOS, the run with the Go race detector and the run with a restricted `PATH` have not been made.
 
-The offline comparison of this round measured what the command line does, not how well a model follows the new guidance.
+An offline comparison with 0.10.0 measured what the command line does, not how well a model follows the new guidance.
 
 ## [0.10.0] - 2026-12-21
 
