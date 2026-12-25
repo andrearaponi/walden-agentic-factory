@@ -97,6 +97,12 @@ jobs:
             exit 1
           fi
           go vet ./...
-          go test ./...
+          # On the macOS runner a package can need more than the 10 minutes that go test
+          # allows by default. Ubuntu keeps the default.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            go test -timeout=20m ./...
+          else
+            go test ./...
+          fi
       - name: Run the checks
         run: tests/run.sh

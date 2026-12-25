@@ -192,6 +192,12 @@ func (w *waiter) readWatch() {
 		w.watch = NewWatch()
 		w.warn("state/cursors/%s.watch cannot be read, so this wait starts from an empty watch state: %v", w.c.Actor, err)
 	}
+	// A mark of a launch that is no longer registered has nothing to stop.
+	for name, launch := range w.watch.Kept {
+		if w.d.Register != nil && w.d.Register.Members[name].ID != launch {
+			delete(w.watch.Kept, name)
+		}
+	}
 }
 
 func (w *waiter) writeWatch() {
@@ -409,7 +415,7 @@ func (w *waiter) update(u herdr.Update, ok bool) {
 		return
 	}
 	for _, name := range w.c.Watched {
-		word, valid := w.watch.ObserveMember(name, view.Member(name))
+		word, valid := w.observe(name, view)
 		if !valid && !w.stopped[name] {
 			w.stopped[name] = true
 			w.warn("Herdr Core: cannot verify %s; suspending its watch", name)
@@ -419,6 +425,28 @@ func (w *waiter) update(u herdr.Update, ok bool) {
 		}
 		w.statuses[name] = word
 	}
+}
+
+// observe takes one worker of a view into the watch. It returns what to print
+// of the worker, and false for one that cannot be verified.
+func (w *waiter) observe(name string, view herdr.Projection) (string, bool) {
+	m, c := view.Member(name), view.Condition(name)
+	switch c.State {
+	case herdr.Kept:
+		// A wait watches ready launches only, so the step is that of a ready one.
+		detail := herdr.Cause(name, m.Address, c) + ". " + herdr.NextStep(name, c, true)
+		// The assistant is warned once about a worker and goes on. A kept
+		// orchestrator is a report, which ends the wait.
+		if w.watch.Keep(name, m.LaunchID, detail) && w.c.Role == Assistant && name != w.c.Orchestrator {
+			w.warn("Herdr Core: %s is kept: %s", name, detail)
+			w.watch.Told(name)
+		}
+		return ReportKept, true
+	case herdr.Lost, herdr.Replaced:
+		// The registered program has ended, as after an exit.
+		m.Presence = herdr.Absent
+	}
+	return w.watch.ObserveMember(name, m)
 }
 
 func (w *waiter) suspend(err error) {

@@ -718,6 +718,38 @@ func TestSetup_R3_AC12_StateOriginFormatsAndSymlinkedParent(t *testing.T) {
 	}
 }
 
+// A release candidate keeps its suffix in state/origin. No other suffix is a version,
+// and none is cut off to leave a stable one.
+func TestSetup_R3_AC12_ReleaseCandidateVersionInStateOrigin(t *testing.T) {
+	for declared, want := range map[string]string{
+		"9.9.9":        "9.9.9",
+		"9.9.9-rc.1":   "9.9.9-rc.1",
+		"9.9.9-rc.12":  "9.9.9-rc.12",
+		"9.9.9-beta":   "unknown",
+		"9.9.9-rc.":    "unknown",
+		"9.9.9-rc.1.2": "unknown",
+	} {
+		t.Run(declared, func(t *testing.T) {
+			skill := makeTestSkill(t)
+			front := "---\nmetadata:\n  version: \"" + declared + "\"\n---\n"
+			if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte(front), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(t.TempDir(), "r")
+			if err := Run(Options{Mode: ModeRound, Dir: dir, Product: makeProductFromSkill(t, skill), Skill: skill, Executable: fakeExe(t, "bin")}); err != nil {
+				t.Fatal(err)
+			}
+			origin, err := os.ReadFile(filepath.Join(dir, "state", "origin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first, _, _ := strings.Cut(string(origin), "\n"); first != "skill: "+want {
+				t.Fatalf("state/origin of %s begins %q, want %q", declared, first, "skill: "+want)
+			}
+		})
+	}
+}
+
 func TestSetup_R3_AC13_OpenRoundsRecord(t *testing.T) {
 	skill := makeTestSkill(t)
 	prod := makeProductFromSkill(t, skill)

@@ -59,7 +59,7 @@ A factory is several coding agents that work for hours on your machine, as your 
 | Orchestrator | prepares each item, hands the work out on the board, keeps the board, raises your decisions |
 | Spec | writes the Walden requirements, the design with its testability matrix, and the tasks |
 | Implementer, one or more | executes the approved tasks with their proofs, and commits locally |
-| Reviewer | reads each specification critically before its approval and before any code, reviews the code, and checks the merge resolutions |
+| Reviewer | reads each design and task plan, and requirements with a risk or a doubt, critically before their approval and before any code, reviews the code, and checks the merge resolutions |
 | Tester, from integration | follows the manual checklist on the integrated build, as a user would |
 
 The agents work in git worktrees inside the factory folder. They never work in your checkouts.
@@ -81,7 +81,7 @@ flowchart TB
         IM["Implementer (1..N)<br/>approved tasks · proofs · local commits"]
 
         OR -->|"prepare & assign"| SP
-        SP -->|"design & tasks"| RV
+        SP -->|"design, tasks<br/>& risky requirements"| RV
         RV -.->|"round 0 findings"| SP
         RV -->|"clean round 0, approve"| IM
         IM -->|"local commits"| RV
@@ -110,13 +110,13 @@ flowchart TB
 
 The orchestrator prepares the worktrees and the board file of each item, hands the work out with `bin/factory assign`, and keeps the board.
 
-1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It runs every proof once.
-2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
+1. **Specification.** The spec agent writes the Walden requirements, the design with its testability matrix, and the tasks with their proofs. It compares each of them with what you asked, and lists what was lost, changed or added. It runs every proof once.
+2. **Round 0.** The reviewer reads the design, and then the tasks, critically. It reads the requirements first when they carry a risk, such as a new dependency, or when somebody is in doubt, and not otherwise. It reads each before the approval, and before any code exists. Blocker and major findings go back to the spec agent. `bin/factory approve` then approves the text that the reviewer read, and refuses any other.
 3. **Implementation.** An implementer executes the approved tasks in the worktrees of the item, runs the checks of each repository, and commits locally.
 4. **Code review.** The reviewer reads the diff of each worktree. Blocker and major findings go back to the implementer, or to the spec agent when the contract itself is wrong. The loop repeats until a round finds none.
 5. **Ready.** An item is ready when its tasks are complete with Walden evidence, its end-to-end proof is green, the last review has no blocker and no major finding, and `bin/factory preflight` passes on its worktrees. Everything is committed locally, and nothing is pushed.
 
-The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. It goes to an implementer, and then to the reviewer.
+The steps overlap across items. One item is specified while another is implemented and a third is reviewed. A bug whose cause is not established is reproduced before its specification. Maintenance work, such as tests, documentation, and tooling, has no specification. An implementer does it, and the reviewer reads the result. When it carries a risk, such as a new test harness, or somebody is in doubt, the reviewer reads the proposal before anything is built, and not otherwise.
 
 Ready items are merged in a local integration branch and tested together. They leave the machine as pull requests, after your OK. [Delivery](#delivery) has the steps.
 
@@ -163,7 +163,19 @@ cd walden-agentic-factory
 
 The script copies the three committed parts of the skill (`SKILL.md`, `assets/`, and `references/`) from the branch you are on into `~/.agents/skills/walden-agentic-factory`, where pi looks, and replaces a copy that it made before. It also builds the `factory` command from the same commit with `go build`, and puts it in the copy as `scripts/factory`. Claude Code looks in `~/.claude/skills/`: when `~/.claude` exists, the script puts a link there. `--claude` makes the link in any case, and `--no-claude` never. The script installs nothing else, and says which version it installed. It refuses to replace what it did not make: a link, or a folder that holds extra files beyond those parts and `scripts/` (such as a clone of this repository, or a copy installed by `npx skills add`; remove that copy first if switching to `./install.sh`).
 
-`main` has the latest state, and each version has a tag. To install one version, run `git checkout v0.10.0` before `./install.sh`. To update, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+`main` has the latest stable version, and each version has a tag. The stable version is 0.10.0. To install one version, run `git checkout v0.10.0` before `./install.sh`. To update a stable installation, run `git checkout main`, `git pull`, and `./install.sh` again. The front matter of the installed `SKILL.md` has the version, and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
+
+**The release candidate.** 0.11.0-rc.1 is a prerelease, for trying 0.11.0 before it is stable. `main` does not have it, so the commands above that use the default branch do not install it. Install it by its tag, in a clone:
+
+```bash
+git fetch origin --tags
+git checkout v0.11.0-rc.1
+./install.sh
+```
+
+`install.sh` replaces the installed skill. If `npx skills add` made your copy, remove it first, as said above. [CHANGELOG.md](CHANGELOG.md) says under 0.11.0-rc.1 what changed and what is not yet checked.
+
+**Before you try it on a product.** The candidate changes templates of the factory, and `init --update-product <product-dir>` writes those changes into your product. After that, 0.10.0 can refuse to start a new round from the product. Installing 0.10.0 again does not undo the update. Try the candidate on a separate copy of the product folder, or back the folder up before you update its templates. To go back to the stable skill, run `git checkout v0.10.0` and `./install.sh`. That replaces the installed skill, and changes no product and no existing factory.
 
 **Existing rounds.** Finish a TUI round with its original `bin/factory`. An active or unreadable `state/panes.tsv` prevents a binary refresh and worktree removal. Do not delete that file to force an upgrade. Review changes to existing product roles and team rows with `scripts/factory init --update-product <product-dir>` before making a new round.
 
@@ -197,7 +209,7 @@ bin/factory agents send orchestrator --text 'Read PLAN.md and start.'
 bin/factory agents read reviewer
 ```
 
-Each worker must report `idle` or `done` within 180 seconds. An open terminal alone does not mean the worker is ready. If startup fails, inspect the list and the worker's screen. Never retry an uncertain send or launch blindly. A person can watch a verified local address with `hc attach --observe <address>` on the same Core. Do not answer a worker's dialog for them.
+Each worker must report `idle` or `done` within 180 seconds. An open terminal alone does not mean the worker is ready. If startup fails, inspect the list and the worker's screen. Never retry an uncertain send or launch blindly. To watch a verified worker, a person asks with `bin/factory agents commands <name>`: the factory prepares the full `hc attach --observe` command in a private file and prints its path. Do not answer a worker's dialog for them.
 
 Use `bin/factory agents remove <name>` for a worker that has finished. Closing the round stops its watcher, not Core or its workers. See [Running the round](references/running.md) for recovery, hold and resume.
 
@@ -210,8 +222,8 @@ A question that the interview leaves open comes back during the round as a block
 - **What "done" means.** Items ready locally, pull requests open, everything merged on the base branch, or a release candidate.
 - **The budget,** and what the team does when it is reached. The recommended answer is to stop and ask.
 - **Your decisions.** The plan lists the decisions reserved to you. Agree that the agents take every other choice by default when a commit or a revision of a specification can undo it. The assistant lists those choices before the delivery, and you confirm them.
-- **Who approves the specifications.** With delegated approval, the spec agent approves the Walden phases itself. Without it, every item stops three times for your approval. For a spec agent on Claude Code, read [the agent CLIs](references/agent-clis.md) first. In one round Claude Code refused that approval, and the assistant approved each phase instead. Whoever approves, a design and a task plan are approved only after the reviewer's critical reading.
-- **The skills of the agents.** Each agent lists only the skills that `team.tsv` gives it. The assistant looks for a skill for each framework that the items touch, in three places: the repository, the skills you have installed, and [skills.sh](https://skills.sh). A search on skills.sh uses the name of a framework, never a name of your project. The assistant reads each skill before it proposes it, and installs nothing. You choose, and you install the ones you lack.
+- **Who approves the specifications.** With delegated approval, the spec agent approves the Walden phases itself. Without it, every item stops three times for your approval. For a spec agent on Claude Code, read [the agent CLIs](references/agent-clis.md) first. In one round Claude Code refused that approval, and the assistant approved each phase instead. Whoever approves, a design and a task plan are approved only after the reviewer's critical reading, and so are requirements that carry a risk or a doubt. Other requirements are approved without one.
+- **The skills of the agents.** Each agent lists only the skills that `team.tsv` gives it. The assistant looks for a skill for each technology and need of the items, the technologies that they propose included, in three places: the repository, the skills you have installed, and [skills.sh](https://skills.sh). A search on skills.sh never uses a name that is not public, such as one of your project. The assistant reads each skill before it proposes it, and installs nothing. You say whether each proposed technology and each skill is required, allowed or declined, and you install the skills you lack.
 
 ### While the round runs
 
@@ -228,7 +240,7 @@ Ask the assistant for everything else:
 | "Hold the factory" | Each worker finishes its step or backs out of it, commits unfinished work as `wip:`, and writes a handover in the board. Only then can you remove the workers. Leave Core running. |
 | "Resume" | The assistant starts the agents that are not running, and the orchestrator hands every open item back from the boards. |
 
-To look yourself, run `bin/factory status` in the factory folder. `bin/factory view --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/factory status --json` prints the same facts as data, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`.
+To look yourself, run `bin/factory status` in the factory folder. `bin/factory view --open` shows the same in a page of your browser, which reads the factory again every twenty seconds: the questions that wait on you and for how long, what needs attention, the items with who holds each and what it waits for, Health, which says who has the next move and what each item last produced, the agents, the locks, the last events. The number of questions that wait on you is in the title of its tab. The page changes nothing: you still answer through the assistant. It listens on 127.0.0.1 alone, so whoever uses your machine can read it and nobody else can; to read it from another machine, forward its port over ssh. `bin/factory status --json` prints them as data, without Health, for a program of your own. `board/STATUS.md` has every question in full, your decisions, and the log. Each item has its own file in `board/`. The page begins with Progress: what is done and what is left, who works, what holds up the end, how long each open step has taken and, when the assistant has written one, its estimate for the whole project. An estimate is no promise, and none of this needs telemetry. An item whose next step is not given may be held back for another one, and the page cannot tell.
 
 One thing does not happen by itself. The assistant works when you write to it: it has no turn of its own. What the orchestrator asks of it in the board, such as an integration or one more implementer, waits for your next message. When you come back to a round, ask first where the factory is at.
 
@@ -303,7 +315,7 @@ It is the work folder of one round. `scripts/factory init <factory-dir> --produc
 | `bin/` | the scripts and the `factory` command. Each prints its usage with `--help` |
 | `hooks/` | the pre and post hooks of the resources that exist once on the machine, such as an end-to-end stack |
 | `checks/` | the checks that only this product needs: `bin/factory status` and `bin/factory preflight` run them |
-| `skills/` | procedures that a role reads by its path |
+| `skills/` | procedures and principles that a role reads by its path |
 | `wt/` | the worktrees: `wt/<repo>/<feature>` for an item, `wt/<repo>/_main`, and `wt/<repo>/_integration` |
 | `state/` | the log of the notifications, the log of the usage, and what the scripts keep |
 | `tmp/`, `tools/` | the temporary files of the agents, and the tools that a proof installs |
@@ -317,7 +329,9 @@ One page shows them all. Name the other folders after the command, `bin/factory 
 
 ## Telemetry
 
-A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the terminals: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of an OTLP/HTTP collector, in your environment or in the `factory.env` of the round, and the next `bin/factory agents up` starts `bin/factory serve` detached with telemetry export enabled (`bin/factory agents up` always starts `bin/factory serve` for operator watches, `bin/factory close` stops it in both cases, and `bin/factory telemetry daemon` remains available for standalone export without watches). `bin/factory telemetry` uses only the Go standard library, works with any collector that speaks OTLP/HTTP JSON, needs no external package, and costs nothing while it is off.
+A factory can send what a round does to an OpenTelemetry collector, so that you follow it from a backend instead of the terminals: a trace for each item, logs for the questions, decisions and findings, and metrics for the factory. Telemetry is off by default, and it takes your yes to turn it on: an address in `OTEL_EXPORTER_OTLP_ENDPOINT` alone sends nothing. `bin/factory agents up` always starts `bin/factory serve` for operator watches, which also exports when the round's telemetry is on, and `bin/factory close` stops it in both cases. `bin/factory telemetry daemon` remains available for standalone export without watches. `bin/factory telemetry` uses only the Go standard library, works with any collector that speaks OTLP/HTTP JSON, needs no external package, and costs nothing while it is off.
+
+**The telemetry answer.** The choice is recorded in the plan's Telemetry line and in `factory.env`, and a start stores the choice it ran with in `state/telemetry-choice/`. The service, the commands of the workers, `telemetry export`, `telemetry daemon` and `close` take it. The plan's Telemetry line must have its yes, in the one form that the factory recognises: `- **Telemetry:** on, <collector>, <capture mode>`. Any other text means off. The line counts only under `## Goal`, whose heading is not translated. The collector and `full` capture need their lines in `factory.env`, whatever the destination. A collector on this machine needs the same yes. The untouched line of the plan template, and lines taken from another round, are not an answer. A yes is for one round: `init` writes none in a new round, whatever template or product it comes from. To change it during a round, stop the workers and the service, then edit the plan's line and the lines of `factory.env`, then start again.
 
 `FACTORY_OTEL_CAPTURE` chooses what leaves the machine. `metadata`, the default, sends names, times, numbers and identifiers. `full` also sends prompts, completions, tool calls, the first line of each commit message and the texts of the boards. In both, a secret becomes `[REDACTED]`, the folder of the factory becomes `<factory>`, your home folder becomes `~`, and the folder of any user under `/home/` or `/Users/` becomes `<user>`, as does your user name where it is a whole word of 3 characters or more. Long texts are cut: the arguments and the result of a tool call at 4 KB, the thinking at 2 KB, every other text at 64 KB. A collector that is not on your machine, and `full`, are your decisions: the assistant asks before it uses either. [Running the round](references/running.md), section 11, has every setting and every name that is exported.
 
@@ -334,7 +348,7 @@ The documents of the skill are written for the assistant. They are also the full
 | the integration branches, the manual test, the backups, the pull requests, and the check after the merge | [Integration, manual test and delivery](references/integration-and-delivery.md) |
 | what the rounds taught, with their numbers, and which script holds each rule | [Lessons from the first rounds](references/lessons.md) |
 | the plan that every agent reads first, and the role of each agent | [PLAN.md](assets/factory/PLAN.md) and [roles/](assets/factory/roles) |
-| the procedures taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
+| the procedures and principles taken from pstack, and what was changed in each | [Borrowed skills](assets/factory/skills/README.md) |
 
 ## What no round has tried yet
 
@@ -373,8 +387,8 @@ After a change, commit it and run `./install.sh` again: the script installs the 
 
 ## Credits
 
-The procedures in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
+The procedures and principles in `assets/factory/skills/` come from pstack, in the repository `cursor/plugins`, except `verification-design`, which was written here and does not come from there. Their licence is MIT, © 2026 Lauren Tan, and [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) has its text. [Borrowed skills](assets/factory/skills/README.md) says what was changed in each.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). The procedures in `assets/factory/skills/` stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.
+Apache-2.0. See [LICENSE](LICENSE). The procedures and principles in `assets/factory/skills/` that come from pstack stay under MIT, as [LICENSE-pstack](assets/factory/skills/LICENSE-pstack) says.

@@ -3,8 +3,6 @@ package status
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -42,17 +40,6 @@ type PendingQuestion struct {
 	AskedAt        string // local YYYY-MM-DD HH:MM of question.asked
 	AgeMin         int    // max(0, floor((now - askedAt) / 1 minute))
 	SinceResumeMin *int   // non-nil only when askedAt is strictly before last round.resume
-}
-
-func isRoundClosed(factoryDir string, state *board.State) bool {
-	if state != nil && state.Status == "closed" {
-		return true
-	}
-	if factoryDir == "" {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(factoryDir, "state", "closed"))
-	return err == nil && info.Mode().IsRegular()
 }
 
 func waitingMinutes(now, since time.Time) int {

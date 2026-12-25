@@ -134,6 +134,7 @@ func TestCoreStatusViewAndSamples(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
+	telemetrytest.Yes(t, f.dir, col.URL, "metadata")
 	beforeCalls := len(f.coreCalls("terminal.list"))
 	f.success("telemetry", "sample")
 	if len(col.Requests()) != 0 || len(f.coreCalls("terminal.list")) != beforeCalls+1 {

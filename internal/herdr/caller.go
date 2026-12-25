@@ -119,6 +119,10 @@ func verifyCaller(ctx context.Context, s Session, folder *round.Folder, reg *rou
 	}
 	t, err := p.Inspect(ctx)
 	if err != nil {
+		var refused *OwnershipError
+		if errors.As(err, &refused) {
+			refused.Caller = true
+		}
 		return Caller{}, err
 	}
 	if t.State != "live" {
@@ -138,7 +142,7 @@ func ordinaryCaller(ctx context.Context, s Session, folder *round.Folder, addres
 	_, markedRound := t.Labels[RoundLabel]
 	_, markedLaunch := t.Labels[LaunchLabel]
 	if t.Address != address || t.State != "live" || t.PID == 0 || t.Reason != "" || markedRound || markedLaunch {
-		return Caller{}, fmt.Errorf("%s is not a confirmed ordinary terminal", address)
+		return Caller{}, fmt.Errorf("%s is not a confirmed ordinary terminal%s", address, ownCause(s.CoreID(), folder, t, address))
 	}
 	r, err := folder.Terminals()
 	if err != nil {
@@ -150,9 +154,27 @@ func ordinaryCaller(ctx context.Context, s Session, folder *round.Folder, addres
 		}
 		for name, l := range r.Members {
 			if l.Address == address || t.Name == name {
-				return Caller{}, fmt.Errorf("%s is missing its factory launch marker", address)
+				return Caller{}, fmt.Errorf("%s is missing its factory launch marker%s", address, ownCause(s.CoreID(), folder, t, address))
 			}
 		}
 	}
 	return Caller{CoreID: s.CoreID()}, nil
+}
+
+// ownCause is what a refusal of a caller adds when its address belongs to a
+// registered launch and its terminal does not match, so that an agent resumed
+// without its launch variable reads the same instruction. It grants nothing:
+// any doubt leaves the refusal with its own words.
+func ownCause(coreID string, folder *round.Folder, t Terminal, address string) string {
+	r, err := folder.Terminals()
+	if err != nil || r == nil || r.CoreID != coreID || r.Root != folder.RealDir || t.Address != address {
+		return ""
+	}
+	for name, l := range r.Members {
+		if l.Address == address && l.Phase != round.Reserved {
+			c := classify(r.Root, r.RoundID, name, l, t)
+			return ownText(name, address, c, l.Phase == round.Ready)
+		}
+	}
+	return ""
 }

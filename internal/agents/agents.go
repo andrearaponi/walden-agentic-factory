@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 )
 
 const (
@@ -27,6 +28,23 @@ type Options struct {
 	Herdr       herdr.Client
 	StartServe  func(ctx context.Context, factoryDir string) (stdout, why string)
 	BeforeWrite func(path string) error // optional failure at an atomic publication boundary
+	Gate        Gate                    // nil starts without the checks of the commands
+	StartHook   func(round.StartPoint)  // set by tests only
+}
+
+// Gate is the check of a team start. The commands of the factory set one: the
+// start itself also works without it, as in a round that is closed.
+type Gate interface {
+	// Open refuses a closed round. It runs before any contact with Core.
+	Open() error
+	// Admit checks who starts, unless it is a preview, and the choice. For a
+	// live start it also holds the choice against what the round has, with the
+	// names of the registered workers that are not confirmed absent.
+	Admit(ctx context.Context, caller herdr.Caller, preview bool, present func(context.Context) ([]string, error)) error
+	// Choice is the choice that Admit permitted.
+	Choice() round.Choice
+	// Report writes what a preview says about the telemetry choice.
+	Report(w io.Writer)
 }
 
 func (o Options) stdout() io.Writer {

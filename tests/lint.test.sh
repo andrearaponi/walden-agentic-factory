@@ -7,35 +7,6 @@ scratch
 ensure_factory_bin
 TREE="$SCRATCH/tree"
 
-copy() {
-  rm -rf "$TREE"; mkdir -p "$TREE/scripts"
-  cp -R "$SKILL/SKILL.md" "$SKILL/assets" "$SKILL/references" "$SKILL/tests" "$TREE/"
-  if [ -d "$SKILL/scripts" ]; then cp -R "$SKILL/scripts" "$TREE/"; fi
-  cp -p "$FACTORY_BIN" "$TREE/scripts/factory"
-  if [ -f "$SKILL/internal/telemetry/config.go" ]; then
-    mkdir -p "$TREE/internal/telemetry"
-    cp -p "$SKILL/internal/telemetry/config.go" "$TREE/internal/telemetry/config.go"
-  fi
-  # The page for the operator, the files that it links to, and the script that installs the
-  # skill: a tree older than them has none. cp -p keeps the script executable.
-  if [ -d "$SKILL/.agents/skills/verify-factory" ]; then
-    mkdir -p "$TREE/.agents/skills"
-    cp -R "$SKILL/.agents/skills/verify-factory" "$TREE/.agents/skills/"
-  fi
-  local f
-  for f in README.md LICENSE CHANGELOG.md CONTRIBUTING.md SECURITY.md install.sh; do
-    if [ -f "$SKILL/$f" ]; then cp -p "$SKILL/$f" "$TREE/"; fi
-  done
-}
-lint() { SKILL="$TREE" bash "$TESTS/lint.sh" > "$SCRATCH/lint.out" 2>&1; }
-
-# caught <name> <start of the line of the lint that must fail>
-caught() {
-  if lint; then fail "$1" "the lint passed"
-  elif grep -q -E "^FAIL  $2" "$SCRATCH/lint.out"; then pass "$1"
-  else fail "$1" "the lint failed, but not on: $2" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
-}
-
 copy
 if lint; then pass "the lint passes on a copy of the tree"
 else fail "the lint passes on a copy of the tree" "$(grep -A 6 '^FAIL' "$SCRATCH/lint.out")"; fi
@@ -105,6 +76,35 @@ if [ -f "$SKILL/CHANGELOG.md" ]; then
   copy
   grep -v '^  version: ' "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
   caught "a SKILL.md without a version is caught" "the version of SKILL.md"
+  # A release candidate is X.Y.Z-rc.N in both places. It is not the release of the same
+  # number, and no other suffix is a version.
+  # versioned <version of SKILL.md> <first numbered entry of CHANGELOG.md, above 9.9.9>
+  versioned() {
+    copy
+    sed "s/^  version: .*\$/  version: \"$1\"/" "$TREE/SKILL.md" > "$TREE/skill.new" && mv "$TREE/skill.new" "$TREE/SKILL.md"
+    awk -v entry="$2" '{ print } /^## \[Unreleased\]/ && !done {
+      print ""; print "## [" entry "] - 2026-12-07"; print ""; print "- The first."
+      print ""; print "## [9.9.9] - 2026-12-06"; done = 1 }' \
+      "$TREE/CHANGELOG.md" > "$TREE/changelog.new" && mv "$TREE/changelog.new" "$TREE/CHANGELOG.md"
+  }
+  for candidate in 9.9.9-rc.1 9.9.9-rc.12; do
+    versioned "$candidate" "$candidate"
+    if lint; then pass "$candidate in both places passes the lint"
+    else fail "$candidate in both places passes the lint" "$(grep '^FAIL' "$SCRATCH/lint.out")"; fi
+    expect_grep "the lint gives $candidate with its suffix" "give the same version, $candidate$" "$SCRATCH/lint.out"
+  done
+  versioned 9.9.9-rc.1 9.9.9-rc.2
+  caught "two numbers of a release candidate are caught" "the version of SKILL.md"
+  expect_grep "the lint gives the number of SKILL.md" "SKILL.md: 9\.9\.9-rc\.1$" "$SCRATCH/lint.out"
+  expect_grep "and the number of CHANGELOG.md" "CHANGELOG.md: 9\.9\.9-rc\.2$" "$SCRATCH/lint.out"
+  versioned 9.9.9 9.9.9-rc.1
+  caught "a stable SKILL.md under a release candidate is caught" "the version of SKILL.md"
+  versioned 9.9.9-rc.1 9.9.9
+  caught "a release candidate under a stable entry is caught" "the version of SKILL.md"
+  versioned 9.9.9-beta 9.9.9-beta
+  caught "another suffix is no version" "the version of SKILL.md"
+  versioned 9.9.9 9.9.9-beta
+  caught "a first entry with another suffix is not skipped" "the version of SKILL.md"
 fi
 
 # The prompt that README.md gives for a reader's coding agent names sections of the page,

@@ -198,6 +198,7 @@ func newR5Env(t *testing.T) *r5Env {
 	if err := os.WriteFile(filepath.Join(factory, "factory.env"), []byte(envContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	team := "# name\trole\tkind\tskills\targuments\n" +
 		"t-orchestrator\torchestrator\tpi\tnone\t-\n" +
 		"t-spec\tspec\tpi\tnone\t-\n" +

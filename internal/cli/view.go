@@ -88,26 +88,7 @@ func runView(c *Context) error {
 		if limErr != nil {
 			return Refuse("view: %v", limErr)
 		}
-		herdrClient := c.Env.Herdr
-		nowFn := c.Env.Now
-		afterFn := c.Env.After
-		zone := c.Env.Zone
-		cfg.Read = func(ctx context.Context, folder string) (*status.Data, error) {
-			opts := status.DefaultOptions()
-			opts.CheckSeconds = checkSec
-			opts.LowDiskGB = lowDiskGB
-			opts.LockStaleMin = lockStaleMin
-			opts.Herdr = herdrClient
-			opts.Now = nowFn
-			opts.After = afterFn
-			opts.Zone = zone
-			opts.WithTelemetry = false
-			res, readErr := status.Read(ctx, folder, opts)
-			if readErr != nil {
-				return nil, readErr
-			}
-			return res.Data, nil
-		}
+		cfg.Read = viewReader(c.Env, checkSec, lowDiskGB, lockStaleMin)
 	}
 
 	signals := c.Env.Signals
@@ -150,6 +131,28 @@ func runView(c *Context) error {
 		return Refuse("view: %v", serveErr)
 	}
 	return nil
+}
+
+// viewReader is how factory view reads a folder: the reading of status with the
+// part Progress, which only the page shows.
+func viewReader(env Env, checkSec, lowDiskGB, lockStaleMin int) web.Reader {
+	return func(ctx context.Context, folder string) (*status.Data, error) {
+		opts := status.DefaultOptions()
+		opts.CheckSeconds = checkSec
+		opts.LowDiskGB = lowDiskGB
+		opts.LockStaleMin = lockStaleMin
+		opts.Herdr = env.Herdr
+		opts.Now = env.Now
+		opts.After = env.After
+		opts.Zone = env.Zone
+		opts.WithTelemetry = false
+		opts.Progress = true
+		res, err := status.Read(ctx, folder, opts)
+		if err != nil {
+			return nil, err
+		}
+		return res.Data, nil
+	}
 }
 
 func resolveViewFolders(c *Context) ([]string, error) {

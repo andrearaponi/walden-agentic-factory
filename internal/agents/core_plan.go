@@ -23,6 +23,11 @@ type launchPlan struct {
 	fallback   string
 	settings   settingsFile
 	claudeDir  string
+
+	// What the preview says about the skills of the row.
+	skills        []skillEntry
+	overrides     map[string]any // the row's own skillOverrides
+	overridesFrom string
 }
 
 // A batch owns the lifecycle lock and the checked control connection. No
@@ -38,9 +43,14 @@ type batch struct {
 	view    herdr.Projection
 	plans   []launchPlan
 	edit    []string
+	caller  herdr.Caller // who selected this Core, when connect checked it
+	start   startStep
 }
 
 func (b *batch) close() {
+	if b.start.step != nil {
+		b.start.step.Close()
+	}
 	if b.session != nil {
 		b.session.Close()
 	}
@@ -104,9 +114,11 @@ func (b *batch) connect(parent context.Context, methods []string, checkCaller bo
 		var control herdr.ControlLink
 		defer control.Close()
 		if checkCaller {
-			if _, err := control.Identify(ctx, b.opts.Herdr, b.folder.Dir); err != nil {
+			who, err := control.Identify(ctx, b.opts.Herdr, b.folder.Dir)
+			if err != nil {
 				return fmt.Errorf("cannot verify Core caller identity: %w", err)
 			}
+			b.caller = who
 		}
 		s, err := control.Open(ctx, b.opts.Herdr, pin, methods)
 		if err != nil {
@@ -125,7 +137,7 @@ func planRow(dir string, row Row, dry bool) (launchPlan, error) {
 	if row.Role == "" || row.Role == "assistant" || row.Kind == "" {
 		return p, fmt.Errorf("team.tsv: invalid role or program for %s", row.Name)
 	}
-	args, roleFile, hasRole, err := rowArguments(dir, row, &p.settings)
+	args, roleFile, hasRole, err := rowArguments(dir, row, &p)
 	if err != nil {
 		return p, err
 	}
@@ -188,10 +200,15 @@ func (b *batch) checkNames() error {
 		switch {
 		case m.Presence == herdr.Pending:
 			conflicts = append(conflicts, fmt.Sprintf("%s has unresolved launch %s; inspect with factory agents list", name, m.LaunchID))
-		case m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable:
-			conflicts = append(conflicts, fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address))
-		case m.TakenBy != "":
-			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, m.TakenBy))
+		// An ended record that keep holds is still in Core, so the name is not free.
+		case m.Presence == herdr.Mismatch || m.Presence == herdr.Unavailable || m.Presence == herdr.Finished && b.view.Condition(name).Keep:
+			refusal := fmt.Sprintf("%s: cannot verify terminal %s", name, m.Address)
+			if explained := b.explanation(name); explained != "" {
+				refusal += ": " + explained
+			}
+			conflicts = append(conflicts, refusal)
+		case b.view.Conflict(name) != "":
+			conflicts = append(conflicts, fmt.Sprintf("%s is in use by another terminal %s; choose another AGENT_PREFIX in factory.env and team.tsv", name, b.view.Conflict(name)))
 		case m.Presence == herdr.Live:
 			conflicts = append(conflicts, fmt.Sprintf("%s is already running in %s; use factory agents add NAME for missing workers", name, m.Address))
 		}
@@ -202,7 +219,20 @@ func (b *batch) checkNames() error {
 	return nil
 }
 
+// admit runs the checks of the gate that need the caller.
+func (b *batch) admit(ctx context.Context, dry bool) error {
+	if b.opts.Gate == nil {
+		return nil
+	}
+	return b.opts.Gate.Admit(ctx, b.caller, dry, b.present)
+}
+
 func preflight(ctx context.Context, o Options, name, like string, dry bool) (*batch, error) {
+	if o.Gate != nil {
+		if err := o.Gate.Open(); err != nil {
+			return nil, err
+		}
+	}
 	b, err := openTeam(o, !dry)
 	if err != nil {
 		return nil, err
@@ -212,6 +242,10 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		return nil, err
 	}
 	if dry && !herdr.InTerminal() {
+		if err = b.admit(ctx, dry); err != nil {
+			b.close()
+			return nil, err
+		}
 		return b, nil
 	}
 	methods := herdr.StartupMethods()
@@ -219,6 +253,9 @@ func preflight(ctx context.Context, o Options, name, like string, dry bool) (*ba
 		methods = []string{"terminal.list"}
 	}
 	if err = b.connect(ctx, methods, true); err == nil {
+		err = b.admit(ctx, dry)
+	}
+	if err == nil {
 		err = b.checkNames()
 	}
 	if err != nil {
@@ -240,11 +277,15 @@ func preview(ctx context.Context, o Options, name, like string) error {
 			note = " (executable not found)"
 		}
 		fmt.Fprintf(o.stdout(), "would start %s in %s%s:\n%s\n", p.row.Name, ShellQuote(b.folder.RealDir), note, formatQuotedCommand(p.argv))
+		previewSkills(o.stdout(), p)
 	}
 	if b.view.Available() {
 		fmt.Fprintln(o.stdout(), "names: checked and free on this Core")
 	} else {
 		fmt.Fprintln(o.stdout(), "names: not checked (offline preview)")
+	}
+	if o.Gate != nil {
+		o.Gate.Report(o.stdout())
 	}
 	return nil
 }

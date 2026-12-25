@@ -232,6 +232,35 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
 }
 .res .dirty b,.res .dirty em{color:var(--rust)}
 .res .dirty code{background:color-mix(in srgb,var(--rust) 9%,var(--paper-2));color:var(--ink)}
+.health .sub{padding-left:.9rem}
+.progress{overflow-wrap:anywhere}
+.progress .facts{margin:0;font-family:var(--mono);font-size:.8rem;line-height:1.5}
+.progress .facts div{
+  display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:0 .8rem;padding:.18rem 0;
+  border-bottom:1px solid var(--rule-soft);break-inside:avoid
+}
+.progress dt{font-size:var(--micro);font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-mute)}
+.progress dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.progress table{margin-top:.95rem}
+.progress caption{
+  text-align:left;padding-bottom:.45rem;font-family:var(--mono);font-size:var(--micro);font-weight:700;
+  text-transform:uppercase;letter-spacing:.14em;color:var(--pine-deep)
+}
+.progress th:nth-child(1){width:18%}
+.progress th:nth-child(2){width:26%}
+.progress th:nth-child(3){width:27%}
+.progress th:nth-child(4){width:29%}
+.progress td{padding:.25rem .9rem .25rem 0}
+.progress .none{margin-top:.7rem}
+.block details summary.sum,.block details[open] summary.sum{
+  font-family:var(--mono);font-size:var(--micro);font-weight:600;text-transform:none;letter-spacing:0;
+  margin:.1rem 0 0;padding:0;border:0;color:var(--pine-deep);overflow-wrap:anywhere
+}
+summary.sum~p{margin:.15rem 0 0;padding-left:.9rem}
+.now{display:block;margin-top:.2rem;font-family:var(--mono);font-size:var(--micro);color:var(--pine-deep);overflow-wrap:anywhere}
+tr:has(+tr.more) td{border-bottom:0;padding-bottom:.2rem}
+tr.more td{padding-top:0;font-size:.76rem;overflow-wrap:anywhere}
+.more p{margin:0}
 .events time{color:var(--pine);font-weight:500;margin-right:.65rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .foot{
   margin:0;padding:.75rem 1.6rem;background:var(--paper-2);border-top:1px solid var(--rule);
@@ -262,6 +291,14 @@ tr.held .step{border-color:var(--ochre);background:var(--ochre-soft);color:var(-
   .block,.foot,.note,.error{padding-left:1.2rem;padding-right:1.2rem}
   .factory{box-shadow:4px 4px 0 var(--shadow,var(--pine))}
 }
+@media (min-width:1025px){.progress .facts{columns:2;column-gap:2.4rem}}
+@media (max-width:64rem){
+  .progress caption{display:block}
+  .progress td{padding:.14rem 0}
+  tr:has(+tr.more){border-bottom:0;padding-bottom:0}
+  tr.more{padding-top:0}
+}
+@media (max-width:44rem){.progress .facts div{grid-template-columns:minmax(0,1fr)}}
 @media print{.grain{display:none}.factory{box-shadow:none;break-inside:avoid}}
 `
 
@@ -346,18 +383,7 @@ func Age(asked, at string) string {
 	if now.Before(then) {
 		return ""
 	}
-	totalMin := int(now.Sub(then) / time.Minute)
-	days := totalMin / 1440
-	rest := totalMin % 1440
-	hours := rest / 60
-	mins := rest % 60
-	if days > 0 {
-		return fmt.Sprintf("%d d %d h", days, hours)
-	}
-	if hours > 0 {
-		return fmt.Sprintf("%d h %d min", hours, mins)
-	}
-	return fmt.Sprintf("%d min", mins)
+	return status.AgeWords(int(now.Sub(then) / time.Minute))
 }
 
 func esc(s string) string {
@@ -437,10 +463,13 @@ func renderPanel(index int, entry Entry, home string) string {
 	d := entry.Data
 	blocking := d.Waiting.Blocking
 	others := d.Waiting.NonBlocking
-	working := 0
+	working, unknown := 0, 0
 	for _, ag := range d.Agents {
-		if ag.Status == "working" {
+		switch ag.Status {
+		case "working":
 			working++
+		case "unknown", "?":
+			unknown++
 		}
 	}
 	openItems := 0
@@ -477,16 +506,19 @@ func renderPanel(index int, entry Entry, home string) string {
 	if len(d.Attention) > 0 {
 		badClass = " bad"
 	}
-	workingStr := "?"
+	workingStr, workingLabel := "?", "agents working"
 	if d.Herdr {
 		workingStr = fmt.Sprintf("%d", working)
+		if unknown > 0 {
+			workingLabel += fmt.Sprintf(", %d unknown", unknown)
+		}
 	}
 	fmt.Fprintf(&b,
 		`<ul class="counts"><li class="count%s"><b>%d</b>waiting on you</li>`+
 			`<li class="count%s"><b>%d</b>need attention</li>`+
 			`<li class="count"><b>%d<small>/%d</small></b>items open</li>`+
-			`<li class="count"><b>%s<small>/%d</small></b>agents working</li></ul>`,
-		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents),
+			`<li class="count"><b>%s<small>/%d</small></b>%s</li></ul>`,
+		hotClass, len(blocking), badClass, len(d.Attention), openItems, len(d.Items), workingStr, len(d.Agents), workingLabel,
 	)
 
 	if d.PausedSince != nil {
@@ -497,6 +529,10 @@ func renderPanel(index int, entry Entry, home string) string {
 	}
 
 	b.WriteString(`<div class="blocks">`)
+
+	if d.Progress != nil {
+		b.WriteString(renderProgress(id, d.Progress))
+	}
 
 	// Waiting on you
 	b.WriteString(`<section class="block main"><h3>Waiting on you</h3>`)
@@ -523,11 +559,18 @@ func renderPanel(index int, entry Entry, home string) string {
 	// Items
 	b.WriteString(`<section class="block wide"><h3>Items</h3>`)
 	if len(d.Items) > 0 {
-		b.WriteString(renderItems(d.Items))
+		b.WriteString(renderItems(id, d.Items))
 	} else {
 		b.WriteString(`<p class="none">The board has no item.</p>`)
 	}
 	b.WriteString(`</section>`)
+
+	// Health
+	if len(d.Health) > 0 {
+		b.WriteString(`<section class="block wide"><h3>Health</h3>`)
+		b.WriteString(renderHealth(d.Health))
+		b.WriteString(`</section>`)
+	}
 
 	// Agents
 	b.WriteString(`<section class="block"><h3>Agents</h3>`)
@@ -540,9 +583,12 @@ func renderPanel(index int, entry Entry, home string) string {
 
 	// Exclusive resources
 	b.WriteString(`<section class="block"><h3>Exclusive resources</h3>`)
-	if len(d.Resources) > 0 {
+	switch {
+	case len(d.Resources) > 0:
 		b.WriteString(renderResources(d.Resources))
-	} else {
+	case d.ResourcesUnknown:
+		b.WriteString(`<p class="none">Unknown: the lock folder cannot be listed.</p>`)
+	default:
 		b.WriteString(`<p class="none">None in use.</p>`)
 	}
 	b.WriteString(`</section>`)
@@ -608,7 +654,7 @@ func renderQuestions(found []status.Question, at string, quiet bool) string {
 	return b.String()
 }
 
-func renderItems(found []status.Item) string {
+func renderItems(panel string, found []status.Item) string {
 	type indexed struct {
 		idx  int
 		item status.Item
@@ -656,12 +702,41 @@ func renderItems(found []status.Item) string {
 			kind = "over"
 		}
 		fmt.Fprintf(&b,
-			`<tr class="%s"><td><b>%s</b><small>%s</small></td><td><span class="step">%s</span></td>`+
+			`<tr class="%s"><td><b>%s</b><small>%s</small></td><td><span class="step">%s</span>%s</td>`+
 				`<td data-label="Holder">%s</td><td data-label="Waiting for">%s</td><td data-label="Detail">%s</td></tr>`,
-			kind, esc(it.Item), esc(it.Feature), esc(shownStep), esc(it.Holder), esc(it.WaitingFor), esc(detail),
+			kind, esc(it.Item), esc(it.Feature), esc(shownStep), renderItemState(it.Progress), esc(it.Holder),
+			esc(it.WaitingFor), esc(detail),
 		)
+		b.WriteString(renderItemMore(kind, fmt.Sprintf("%s-item-%d", panel, r.idx), it))
 	}
 	b.WriteString(`</tbody></table>`)
+	return b.String()
+}
+
+// renderHealth writes the lines of the text with every name in full.
+func renderHealth(entries []status.HealthEntry) string {
+	var b strings.Builder
+	b.WriteString(`<ul class="res health">`)
+	for _, entry := range entries {
+		b.WriteString(`<li>`)
+		for i, l := range entry {
+			if i == 0 {
+				b.WriteString(`<div>`)
+			} else {
+				b.WriteString(`<div class="sub">`)
+			}
+			for _, p := range l.Parts {
+				if p.Name {
+					fmt.Fprintf(&b, `<b>%s</b>`, esc(p.Text))
+				} else {
+					b.WriteString(esc(p.Text))
+				}
+			}
+			b.WriteString(`</div>`)
+		}
+		b.WriteString(`</li>`)
+	}
+	b.WriteString(`</ul>`)
 	return b.String()
 }
 
@@ -683,6 +758,9 @@ func renderAgents(found []status.Agent) string {
 			kind, said = "blocked", "error: inspect the terminal"
 		case "idle", "done":
 			kind, said = "free", st+" (free)"
+		}
+		if ag.Cause != "" {
+			kind, said = "off", st+": "+ag.Cause
 		}
 		if ag.TakenByPane != "" {
 			kind = "off"

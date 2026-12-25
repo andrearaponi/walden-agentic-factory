@@ -34,14 +34,22 @@ func (d *Data) coreAgents(ctx context.Context, f *round.Folder, team []round.Tea
 			if r != nil {
 				l = r.Members[row.Name]
 			}
+			c := p.Condition(row.Name)
+			cause := herdr.Cause(row.Name, m.Address, c)
 			switch {
 			case m.LaunchID != l.ID || m.Address != l.Address:
 				// The sampler raced a registration change. Wait for the next join.
 			case m.Presence == herdr.Pending || m.Presence == herdr.Unavailable:
 				// A candidate for an unresolved launch is not a confirmed conflict.
-			case m.TakenBy != "":
-				a.Status, a.TakenByPane = "not running", m.TakenBy
+			case p.Conflict(row.Name) != "":
+				a.Status, a.TakenByPane = "not running", p.Conflict(row.Name)
 				d.Attention = append(d.Attention, fmt.Sprintf("%s: another terminal has this name; it is not this factory's", a.Name))
+			case cause != "":
+				a.Cause, a.ShortCause, a.Word = cause, herdr.ShortCause(c), c.Word
+				a.condition, a.ready = c, l.Phase == round.Ready
+				if c.State != herdr.Kept && c.State != herdr.Unverified {
+					a.Status = "not running"
+				}
 			case m.Presence == herdr.Live && r.ReadyMember(row):
 				a.Status = m.Status
 				switch m.Status {

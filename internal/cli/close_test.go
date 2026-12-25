@@ -18,6 +18,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr/herdrtest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/telemetrytest"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
 )
 
@@ -398,6 +399,7 @@ func TestClose_EndToEnd_Binary(t *testing.T) {
 
 	realCheckout, _ := filepath.EvalSymlinks(checkout)
 	_ = os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n\nFactory folder: `"+dir+"`\nCheckout: "+realCheckout+"\n"), 0o644)
+	telemetrytest.Yes(t, dir, "http://127.0.0.1:4318", "metadata")
 	_ = os.WriteFile(filepath.Join(dir, "RETRO.md"), []byte("# Retro\n\nPath: "+dir+"\n\n## Actions\n\n| Action |\n| --- |\n| Ship it |\n"), 0o644)
 
 	// Conflicting STATUS.md falsely claims both A and B are delivered.
@@ -586,6 +588,7 @@ func TestClose_R6_AC2_Exit1And2LeaveServeRunning(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	fakeBin := herdrtest.Install(t).Bin
 	env := isolatedServeChildEnv(t, fakeBin, "FACTORY_NOTIFY_SILENT=1")
+	telemetrytest.NewChildren(bin, dir, filepath.Join(fakeBin, "hc")).Register(t)
 
 	startCmd := exec.Command(bin, "serve", "--detach", "--factory", dir)
 	startCmd.Env = env
@@ -600,7 +603,6 @@ func TestClose_R6_AC2_Exit1And2LeaveServeRunning(t *testing.T) {
 		stopCmd := exec.Command(bin, "serve", "--stop", "--factory", dir)
 		stopCmd.Env = env
 		_, _ = stopCmd.CombinedOutput()
-		_ = syscall.Kill(pid, syscall.SIGKILL)
 	})
 
 	// Exit 1: factory close with no product configured.

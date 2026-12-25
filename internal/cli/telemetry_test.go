@@ -115,6 +115,7 @@ func TestTelemetry_R2_AC12_CompiledBinaryVersion(t *testing.T) {
 	factoryDir := t.TempDir()
 	writeCLISpool(t, factoryDir, `{"v":1,"kind":"span","name":"bin-span","start":100,"end":101}`+"\n")
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factoryDir, col.URL, "metadata")
 
 	cmd := exec.Command(bin, "telemetry", "export", "--factory", factoryDir)
 	cmd.Dir = factoryDir
@@ -156,6 +157,7 @@ func TestTelemetry_R4_AC7_HeaderSecretsAndEndpointPasswordNeverLeak(t *testing.T
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", authEndpoint)
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "x-one="+hdrMarker+",x-two="+userHdrMarker)
 	t.Setenv("FACTORY_OTEL_CAPTURE", "full")
+	telemetrytest.Yes(t, dir, col.URL+"/"+hdrMarker, "full")
 
 	writeCLISpool(t, dir, `{"v":1,"kind":"span","name":"leak-check","start":100,"end":101,"attrs":{"a":"`+hdrMarker+`","b":"`+userHdrMarker+`","c":"`+epPassword+`"}}`+"\n")
 
@@ -250,6 +252,7 @@ func TestTelemetry_R7_AC1_ExportExitsZeroOnSuccessAndEmpty(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir()
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Empty / missing spool exits 0.
 	code, _, stderr := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil)
@@ -274,6 +277,7 @@ func TestTelemetry_R7_AC2_ExportExitsOneOnFailure(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	col.SetStatuses(503)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 	if code, _, _ := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil); code != 1 {
 		t.Fatalf("503 code = %d, want 1", code)
 	}
@@ -301,6 +305,7 @@ func TestTelemetry_R7_AC2_ExportExitsOneOnFailure(t *testing.T) {
 	const shortTimeout = 50 * time.Millisecond // clock-bound
 	_ = shortTimeout
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", colTimeout.URL)
+	telemetrytest.Yes(t, dir, colTimeout.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "50")
 	codeTO, _, stderrTO := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil)
 	if codeTO != 1 || !strings.Contains(stderrTO, "timed out") {
@@ -316,12 +321,14 @@ func TestTelemetry_R7_AC2_ExportExitsOneOnFailure(t *testing.T) {
 	closedAddr := ln.Addr().String()
 	_ = ln.Close()
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://"+closedAddr)
+	telemetrytest.Yes(t, dir, "http://"+closedAddr, "metadata")
 	if code, _, _ := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil); code != 1 {
 		t.Fatalf("closed port code = %d, want 1", code)
 	}
 
 	// 5. Invalid scheme file:///etc/passwd
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "file:///etc/passwd")
+	telemetrytest.Yes(t, dir, "file:///etc/passwd", "metadata")
 	if code, _, _ := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil); code != 1 {
 		t.Fatalf("file:// code = %d, want 1", code)
 	}
@@ -352,6 +359,7 @@ func TestTelemetry_R7_AC3_FailurePrintsSingleLineNoStackTrace(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	col.SetStatuses(503)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 	code, _, stderr := runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil)
 	if code != 1 {
 		t.Fatalf("503 code = %d, want 1", code)
@@ -367,6 +375,7 @@ func TestTelemetry_R7_AC3_FailurePrintsSingleLineNoStackTrace(t *testing.T) {
 	const shortTimeout = 50 * time.Millisecond // clock-bound
 	_ = shortTimeout
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", colTO.URL)
+	telemetrytest.Yes(t, dir, colTO.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "50")
 	code, _, stderr = runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil)
 	if code != 1 {
@@ -377,6 +386,7 @@ func TestTelemetry_R7_AC3_FailurePrintsSingleLineNoStackTrace(t *testing.T) {
 
 	// 3. Invalid scheme
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "file:///etc/passwd")
+	telemetrytest.Yes(t, dir, "file:///etc/passwd", "metadata")
 	code, _, stderr = runCLI([]string{"telemetry", "export", "--factory", dir}, filepath.Join(dir, "bin", "factory"), nil, time.UTC, nil)
 	if code != 1 {
 		t.Fatalf("file:// code = %d, want 1", code)
@@ -392,6 +402,7 @@ func TestTelemetry_R7_AC10_StatusReadOnlyAndComplete(t *testing.T) {
 
 	authURL := strings.Replace(col.URL, "http://", "http://user:superpw999@", 1) + "/?secret_q=val123"
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", authURL)
+	telemetrytest.Yes(t, dir, col.URL+"/", "metadata")
 
 	writeCLISpool(t, dir, `{"kind":"span","name":"s1","start":10,"end":11}`+"\n")
 	fixedTime := time.Date(2026, 12, 11, 14, 30, 45, 0, time.UTC)
@@ -497,6 +508,7 @@ func TestTelemetry_R7_AC11_UnwritableStateTelemetry(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir()
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 
 	// Make state/telemetry a regular file so MkdirAll fails with ENOTDIR even as root.
 	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o755); err != nil {
@@ -589,6 +601,7 @@ func TestTelemetry_R7_AC16_FactoryFlagAndNoHerdrOrTeamTSV(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	dir := t.TempDir() // Deliberately NO team.tsv!
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, dir, col.URL, "metadata")
 	writeCLISpool(t, dir, `{"kind":"span","name":"no-team","start":10,"end":11}`+"\n")
 
 	fake := herdrtest.NewCore("one")
@@ -699,6 +712,7 @@ func TestTelemetry_EndToEnd_Binary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(factoryDir, "factory.env"), []byte(envFile), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	telemetrytest.Yes(t, factoryDir, col.URL, "full")
 
 	tokSample := "gh" + "p_" + strings.Repeat("Ab12", 6)
 	longResult := strings.Repeat("r", 5000)

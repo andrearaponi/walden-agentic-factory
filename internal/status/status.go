@@ -6,8 +6,10 @@ package status
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -49,6 +51,15 @@ type Data struct {
 	DiskFreeGB  float64    `json:"disk_free_gb"`
 	Events      []Event    `json:"events"`
 	Attention   []string   `json:"attention"`
+
+	// Health is the section of the text and of the page, and ResourcesUnknown
+	// says that Resources is empty because the locks could not be listed.
+	// Neither is part of format 1.
+	Health           []HealthEntry `json:"-"`
+	ResourcesUnknown bool          `json:"-"`
+
+	// Progress is the part of the page, or nil without Options.Progress.
+	Progress *Progress `json:"-"`
 }
 
 // Agent describes one team agent from team.tsv paired with Herdr state.
@@ -57,6 +68,23 @@ type Agent struct {
 	Role        string `json:"role"`
 	Status      string `json:"status"`
 	TakenByPane string `json:"taken_by_pane,omitempty"`
+
+	// Cause says why the worker is refused, ShortCause says it without its name
+	// and address, and Word is what Core reports for it. None is part of format
+	// 1, and all are empty for every other worker.
+	Cause      string `json:"-"`
+	ShortCause string `json:"-"`
+	Word       string `json:"-"`
+
+	condition herdr.Condition
+	ready     bool
+}
+
+// busy says that a refused worker may still be working. Core can report a word
+// for another program at the address of a lost or replaced one.
+func (a Agent) busy() bool {
+	running := a.condition.State == herdr.Kept || a.condition.State == herdr.Unverified && !a.condition.Finished
+	return running && (a.Word == "working" || a.Word == "unknown")
 }
 
 // Item describes one work item folded from board/events.jsonl.
@@ -70,6 +98,9 @@ type Item struct {
 	Over       bool   `json:"over"`
 	Holder     string `json:"holder"`
 	WaitingFor string `json:"waiting_for"`
+
+	// Progress is what Progress adds to the row of the item, or nil.
+	Progress *ItemProgress `json:"-"`
 }
 
 // Waiting groups open questions into blocking and non-blocking lists.
@@ -115,6 +146,7 @@ type Options struct {
 	LowDiskGB     int                                  // < 0: default 20; 0: disabled; > 0: threshold (FACTORY_LOW_DISK_GB)
 	LockStaleMin  int                                  // < 0: default 15; 0: disabled; > 0: threshold (FACTORY_LOCK_STALE_MIN)
 	WithTelemetry bool                                 // true for text mode, false for --json
+	Progress      bool                                 // the part of the page, which reads task documents and lock files
 }
 
 // DefaultOptions returns Options initialized with the default limits.
@@ -267,7 +299,9 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	idle := data.Herdr
 	for _, a := range data.Agents {
-		if a.Status == "working" || a.Status == "?" || a.Status == "unknown" {
+		if a.Cause != "" {
+			idle = idle && !a.busy()
+		} else if a.Status == "working" || a.Status == "?" || a.Status == "unknown" {
 			idle = false
 		}
 	}
@@ -303,6 +337,11 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 
 		if round.IsReviewed(it.Phase) {
 			data.Attention = append(data.Attention, movedAfterReview(f.Dir, it)...)
+		}
+		if !round.IsOver(it.Phase) {
+			if line := repeatsLine(it); line != "" {
+				data.Attention = append(data.Attention, line)
+			}
 		}
 		if isOpen {
 			if streak := round.FailingStreak(it); streak >= roundsInARow {
@@ -354,7 +393,16 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	// Exclusive resources (locks).
 	lockDir := f.LockDir()
 	locks, err := round.ReadLocks(lockDir, f.Dir, f.RealDir)
-	if err == nil {
+	if err != nil {
+		data.ResourcesUnknown = true
+		reason := err
+		var path *fs.PathError
+		if errors.As(err, &path) {
+			reason = path.Err
+		}
+		data.Attention = append(data.Attention, fmt.Sprintf(
+			"the lock folder %s cannot be listed (%v): the state of the exclusive resources is unknown", lockDir, reason))
+	} else {
 		for _, lk := range locks {
 			if lk.State == "dirty" {
 				mark := lk.Mark
@@ -418,7 +466,18 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 
 	// Pending and Attention must agree even if close lands during this read.
-	closed := isRoundClosed(f.Dir, snap.State)
+	closed := round.Closed(f.Dir, snap.State)
+	atRest := closed || data.PausedSince != nil
+	for _, a := range data.Agents {
+		if a.Cause == "" {
+			continue
+		}
+		line := a.Name + ": " + a.Cause
+		if !atRest {
+			line += ". " + herdr.NextStep(a.Name, a.condition, a.ready)
+		}
+		data.Attention = append(data.Attention, line)
+	}
 	var fact, advice string
 	switch {
 	case data.PausedSince != nil:
@@ -427,8 +486,25 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	case idle && openItems > 0 && allBlocking > 0:
 		fact = fmt.Sprintf("nobody is working and %d blocking question(s) wait on the operator", allBlocking)
 	case idle && openItems > 0:
-		fact = fmt.Sprintf("nobody is working, %d item(s) are open and nothing waits on the operator", openItems)
+		waits := "nothing waits on the operator"
 		advice = ": the orchestrator may have stopped, prompt it"
+		var actions []string
+		for _, a := range data.Agents {
+			if atRest || a.Cause == "" {
+				continue
+			}
+			if action := herdr.PersonAction(a.Name, a.condition); action != "" {
+				actions = append(actions, action)
+			}
+			// A refused orchestrator takes no prompt.
+			if a.Role == "orchestrator" {
+				advice = ""
+			}
+		}
+		if len(actions) > 0 {
+			waits = "a person has to " + strings.Join(actions, " and ")
+		}
+		fact = fmt.Sprintf("nobody is working, %d item(s) are open and %s", openItems, waits)
 	}
 	if fact != "" {
 		if closed {
@@ -445,6 +521,18 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 	}
 	data.Attention = append(data.Attention, checkLines...)
 
+	data.Health = HealthLines(healthFacts(snap, closed, now))
+
+	// The part Progress of the page, from the same reading.
+	if opts.Progress {
+		var items []*ItemProgress
+		data.Progress, items = progressFacts(progressInput{data: data, snap: snap,
+			files: readProgressFiles(f, snap, lockDir, locks), closed: closed, now: now, zone: zone})
+		for i, item := range items {
+			data.Items[i].Progress = item
+		}
+	}
+
 	// Optional pending hand-off view for the assistant (plain text only).
 	var pending *PendingAssistant
 	if opts.Audience == "assistant" {
@@ -457,6 +545,20 @@ func Read(ctx context.Context, dir string, opts Options) (*Result, error) {
 		Serve:     serveLine,
 		Telemetry: telemetry,
 	}, nil
+}
+
+// repeatsLine names the open findings of an item that go back to an earlier one.
+// It holds ids and relations and no title, and it gives no order, so it reads
+// the same in every state of the round.
+func repeatsLine(it *board.Item) string {
+	var names []string
+	for _, r := range round.OpenRepeats(it) {
+		names = append(names, fmt.Sprintf("%s (%s: %s)", r.ID, r.Relation, r.Of))
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: open findings go back to an earlier one: %s", it.ID, strings.Join(names, ", "))
 }
 
 // FormatJSON encodes Data as indented format 1 JSON without HTML escaping.
@@ -487,11 +589,19 @@ func movedAfterReview(factoryDir string, it *board.Item) []string {
 	for _, wt := range wts {
 		wtPath := resolveWorktreePath(factoryDir, wt.Path)
 		info, err := os.Stat(wtPath)
-		if err != nil || !info.IsDir() {
+		// A worktree that is not there says nothing. One that cannot be
+		// looked at does.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.IsDir() {
 			continue
 		}
-		head, err := git.Head(wtPath)
+		var head string
+		if err == nil {
+			head, err = headOf(wtPath, info)
+		}
 		if err != nil {
+			out = append(out, fmt.Sprintf(
+				"%s: the HEAD of %s cannot be read: its last review cannot be compared with that repository",
+				it.ID, wt.Repo))
 			continue
 		}
 		seen, ok := verdict.Commits[wt.Repo]
@@ -506,6 +616,24 @@ func movedAfterReview(factoryDir string, it *board.Item) []string {
 		}
 	}
 	return out
+}
+
+// headOf is the HEAD of the worktree in a folder. Git goes up from a folder
+// without its link to a repository that holds it, so the top folder that it
+// names has to be that folder.
+func headOf(dir string, info os.FileInfo) (string, error) {
+	top, err := git.TopLevel(dir)
+	if err != nil {
+		return "", err
+	}
+	found, err := os.Stat(top)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(info, found) {
+		return "", fmt.Errorf("%s is not the top folder of a worktree", dir)
+	}
+	return git.Head(dir)
 }
 
 func quietCommits(factoryDir string, events []board.Event, state *board.State, it *board.Item, now time.Time, zone *time.Location) []string {

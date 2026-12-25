@@ -95,11 +95,16 @@ func runTelemetryDaemon(c *Context) error {
 		Zone: c.Env.Zone,
 	}
 
+	// The rule is asked before a daemon is started or reported.
+	settings, refusal := telemetry.SendSettings(c.Factory, telOpts, telemetry.SendCommand)
+	if refusal != nil {
+		return Refuse("%s", refusal.Error())
+	}
+	if telemetry.DisabledReason(settings) != "" {
+		return nil
+	}
+
 	if flagBoolVal(c.Flags, "foreground") {
-		settings := telemetry.ReadSettings(c.Factory, telOpts)
-		if telemetry.DisabledReason(settings) != "" {
-			return nil
-		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		loopErr := lifecycle.RunLoop(ctx, c.Factory, lifecycle.LoopOptions{
@@ -110,6 +115,9 @@ func runTelemetryDaemon(c *Context) error {
 			Zone:           c.Env.Zone,
 			Log:            c.Env.Stdout,
 			TelemetryOpts:  telOpts,
+			Settings: func() (telemetry.Settings, error) {
+				return telemetry.SendSettings(c.Factory, telOpts, telemetry.SendDaemonPass)
+			},
 			SampleOpts: lifecycle.LiveSampleOptions{
 				Now:        c.Env.Now,
 				After:      c.Env.After,

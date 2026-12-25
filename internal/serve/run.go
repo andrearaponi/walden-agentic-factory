@@ -15,6 +15,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/eventlog"
 	"github.com/andrearaponi/walden-agentic-factory/internal/herdr"
 	"github.com/andrearaponi/walden-agentic-factory/internal/notify"
+	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry/lifecycle"
 	"github.com/andrearaponi/walden-agentic-factory/internal/view"
@@ -56,6 +57,18 @@ type Deps struct {
 	RunTelemetry func(ctx context.Context, factoryDir string, opts lifecycle.LoopOptions) error
 	OnReady      func()
 	OnLoop       func()
+
+	// Start is the last step of this start, as the command configures it. A
+	// caller without it starts with no start lock and no stored choice.
+	Start *round.LastStep
+	// Child is set in the child of serve --detach, which has Parent as the
+	// process ID of its parent and records no success.
+	Child  bool
+	Parent int
+	// Settings, when set, is asked before each export pass, and Pause gets the
+	// line of each pause and resume.
+	Settings func() (telemetry.Settings, error)
+	Pause    func(line string)
 }
 
 func loadWatchState(stateDir string, stderr io.Writer) *WatchState {
@@ -159,12 +172,6 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		signals = own
 	}
 
-	lock, err := AcquireLock(cfg.Factory)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-
 	stateDir := filepath.Join(cfg.Factory, "state")
 	telStateDir := filepath.Join(stateDir, "telemetry")
 	telOpts := telemetry.Options{
@@ -174,6 +181,25 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}
 	settings := telemetry.ReadSettings(cfg.Factory, telOpts)
 	telEnabled := telemetry.DisabledReason(settings) == ""
+
+	lock, err := startService(ctx, cfg.Factory, deps, afterFn, telEnabled)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	// A start that does not come to be ready takes out what it stored.
+	ready := false
+	if step := deps.Start; step != nil {
+		defer step.Close()
+		if step.EarlierUnknown() {
+			fmt.Fprintln(stderr, "factory serve: warning: "+earlierUnknown)
+		}
+		defer func() {
+			if !ready && !deps.Child {
+				_ = step.TakeOut(context.WithoutCancel(ctx))
+			}
+		}()
+	}
 
 	watch := loadWatchState(stateDir, stderr)
 
@@ -207,9 +233,13 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 	}()
 
 	live := &teamWatch{ctx: runCtx, dir: cfg.Factory, client: herdr.Default(deps.Herdr), now: nowFn, after: afterFn, stderr: stderr,
-		state: watch, suspended: make(map[string]bool), warned: make(map[string]bool)}
+		state: watch, save: func() { persistWatchState(watch, stateDir, stderr) },
+		suspended: make(map[string]bool), warned: make(map[string]bool)}
 	defer live.close()
 
+	// succeeded is closed when a start in the foreground has recorded its
+	// success, or has said why it cannot.
+	succeeded := make(chan struct{})
 	var telDone chan error
 	if telEnabled {
 		runTel := deps.RunTelemetry
@@ -232,6 +262,23 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 			Zone:           zone,
 			TelemetryOpts:  telOpts,
 			SampleOpts:     sampleOpts,
+			Settings:       deps.Settings,
+			Pause:          deps.Pause,
+		}
+		if deps.Child && deps.Settings != nil {
+			loopOpts.Settings = afterParent(runCtx, cfg.Factory, nowFn, afterFn, deps.Settings)
+		}
+		if deps.Start != nil && !deps.Child {
+			// Until then the choice of this start is tentative: no export pass
+			// is made before, and none at all when the start fails.
+			loopOpts.BeforeExport = func(ctx context.Context) bool {
+				select {
+				case <-succeeded:
+					return true
+				case <-ctx.Done():
+					return false
+				}
+			}
 		}
 
 		startTel := func() chan error {
@@ -286,6 +333,26 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 				}
 			}
 		}
+	}
+
+	if step := deps.Start; step != nil {
+		if !deps.Child {
+			err := step.Succeed()
+			var overtaken *round.Overtaken
+			switch {
+			case errors.As(err, &overtaken):
+				cancelRun()
+				if telDone != nil {
+					<-telDone
+				}
+				return overtakenAgain(err)
+			case err != nil:
+				fmt.Fprintf(stderr, "factory serve: warning: %v\n", err)
+			}
+		}
+		ready = true
+		step.Release()
+		close(succeeded)
 	}
 
 	_, _ = fmt.Fprintf(stdout, "serve: running (pid %d)\n", os.Getpid())

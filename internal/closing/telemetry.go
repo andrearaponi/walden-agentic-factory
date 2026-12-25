@@ -21,6 +21,7 @@ import (
 	"github.com/andrearaponi/walden-agentic-factory/internal/round"
 	"github.com/andrearaponi/walden-agentic-factory/internal/serve"
 	"github.com/andrearaponi/walden-agentic-factory/internal/spool"
+	"github.com/andrearaponi/walden-agentic-factory/internal/telemetry"
 )
 
 var reClaudeEncode = regexp.MustCompile(`[^A-Za-z0-9-]`)
@@ -302,6 +303,16 @@ func closeTelemetry(ctx context.Context, f *round.Folder, res *Result, agState a
 	}
 
 	if !enabled {
+		return
+	}
+
+	// The export below asks the same rule again. A refusal is said here, with
+	// what would let the command send, and nothing is said about the costs that
+	// an export which does not run would miss.
+	if _, refusal := telemetry.SendSettings(f.Dir, telemetry.Options{}, telemetry.SendCommand); refusal != nil {
+		// The choice that was refused is the one of this close's environment.
+		c := telemetry.ChoiceOf(telemetry.ReadSettings(f.Dir, telemetry.Options{}))
+		fmt.Fprintln(opts.Stderr, exportWarning(f.Dir, f.Records(false), c, refusal, os.LookupEnv))
 		return
 	}
 

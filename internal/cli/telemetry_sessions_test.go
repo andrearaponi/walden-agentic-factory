@@ -113,6 +113,7 @@ func TestSessions_R11_AC1_FinalExportFlushesTurnAndSession(t *testing.T) {
 	_, home, factory := makeSessionCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 
 	piFile := filepath.Join(piSessionDir(t, home, factory), "s1.jsonl")
@@ -183,6 +184,7 @@ func TestSessions_R11_AC2_DisabledFinalNoOpWithEnabledSessionContrast(t *testing
 
 	// Enabled contrast with the same files (finding 0.9: assert session spans arrived, not merely len(reqs)>0!).
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 	code, _, stderr = runCLI([]string{"telemetry", "export", "--final", "--factory", factory}, "", now, time.UTC, nil)
 	if code != 0 {
@@ -198,6 +200,7 @@ func TestSessions_R11_AC3_FailedFinalCarriesOverToNormalExport(t *testing.T) {
 	_, home, factory := makeSessionCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 
 	eventsJSONL := strings.Join([]string{
@@ -291,6 +294,7 @@ func TestSessions_R11_AC6_FinalExportFailureExitsNonZero(t *testing.T) {
 	col := telemetrytest.NewCollector(t)
 	col.SetStatuses(503)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "none")
 
 	piFile := filepath.Join(piSessionDir(t, home, factory), "s1.jsonl")
@@ -316,6 +320,7 @@ func TestSessions_R11_AC6_FinalExportFailureExitsNonZero(t *testing.T) {
 func TestSessions_EndToEnd_Binary(t *testing.T) {
 	_, home, factory := makeSessionCLIFactory(t)
 	col := telemetrytest.NewCollector(t)
+	telemetrytest.Yes(t, factory, col.URL, "metadata")
 
 	// Compile real ./cmd/factory binary into t.TempDir().
 	binPath := filepath.Join(t.TempDir(), "factory")

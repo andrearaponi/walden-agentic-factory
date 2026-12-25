@@ -60,6 +60,7 @@ func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
 	f := newTestFixture(t, "wf-r6-ac1")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
+	telemetrytest.Yes(t, f.dir, "http://127.0.0.1:4318", "metadata")
 
 	_, checkout := makeBareAndCheckout(t, "app")
 	// 1 needed (dirty), 2 unneeded (clean merged).
@@ -206,6 +207,7 @@ func TestClose_R6_AC1_EmitRoundClosedCounts(t *testing.T) {
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 		t.Setenv("OTEL_SDK_DISABLED", "")
 		installStandinTelemetry(t, fErr.dir, "exit 0\n")
+		telemetrytest.Yes(t, fErr.dir, "http://127.0.0.1:4318", "metadata")
 		writeTestFile(t, filepath.Join(fErr.dir, "state", "telemetry"), "blocking regular file\n")
 		var gotOut, gotErr bytes.Buffer
 		if _, err := Run(context.Background(), fErr.dir, fErr.defaultOpts(&gotOut, &gotErr)); err != nil {
@@ -235,6 +237,7 @@ func TestClose_R6_AC3_DaemonStopEnabledAndDisabled(t *testing.T) {
 
 			if enabled {
 				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+				telemetrytest.Yes(t, f.dir, "http://127.0.0.1:4318", "metadata")
 			} else {
 				t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 			}
@@ -374,6 +377,7 @@ func TestClose_R6_AC6_OpenClaudeSessionsSingleHerdrReadOnly(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "~/.claude-custom")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
+	telemetrytest.Yes(t, f.dir, "http://127.0.0.1:4318", "metadata")
 
 	encoded := reClaudeEncode.ReplaceAllString(f.dir, "-")
 	sessDir := filepath.Join(fakeHome, ".claude-custom", "projects", encoded)
@@ -471,6 +475,7 @@ func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) 
 
 	// Case 1: claude agent registered in Core, outside Herdr -> warning printed AND --final still runs.
 	f1 := newTestFixture(t, "wf-r6-ac7-claude")
+	telemetrytest.Yes(t, f1.dir, "http://127.0.0.1:4318", "metadata")
 	writeTestFile(t, filepath.Join(f1.dir, "team.tsv"), "t-impl\timplementer\tclaude\n")
 	herdrtest.RegisterTeam(t, f1.dir, nil)
 	calls1 := filepath.Join(t.TempDir(), "calls1.log")
@@ -511,6 +516,7 @@ func TestClose_R6_AC7_HerdrUnreachableClaudeWarningStillRunsFinal(t *testing.T) 
 
 	// Case 3: only pi agent registered in Core -> NO Herdr-unreachable cost warning, telemetry export --final runs.
 	f2 := newTestFixture(t, "wf-r6-ac7-pi")
+	telemetrytest.Yes(t, f2.dir, "http://127.0.0.1:4318", "metadata")
 	writeTestFile(t, filepath.Join(f2.dir, "team.tsv"), "t-pi\torchestrator\tpi\n")
 	herdrtest.RegisterTeam(t, f2.dir, nil)
 	calls2 := filepath.Join(t.TempDir(), "calls2.log")
@@ -534,6 +540,7 @@ func TestClose_R6_AC8_FinalExportBoundedKillsProcessGroup(t *testing.T) {
 	f := newTestFixture(t, "wf-r6-ac8")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
 	t.Setenv("OTEL_SDK_DISABLED", "")
+	telemetrytest.Yes(t, f.dir, "http://127.0.0.1:4318", "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "500") // 500ms -> final export bound = 5.5s
 
 	pidFile := filepath.Join(t.TempDir(), "final.pid")
@@ -622,6 +629,7 @@ func TestClose_R6_AC9_FinalExportFailuresIsolateStdoutAndExitZero(t *testing.T) 
 	}
 
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
+	telemetrytest.Yes(t, f.dir, "http://127.0.0.1:4318", "metadata")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "500")
 
 	// Case 1: telemetry export --final exits 1
@@ -810,6 +818,7 @@ func TestClose_R6_AC10_StopsServeBothTelemetryModes(t *testing.T) {
 		t.Setenv("OTEL_SDK_DISABLED", "")
 
 		f := newTestFixture(t, "wf-r6-ac10-on")
+		telemetrytest.Yes(t, f.dir, col.URL, "metadata")
 		binPath := filepath.Join(f.dir, "bin", "factory")
 		realBin := filepath.Join(f.dir, "bin", "factory-real")
 		if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
